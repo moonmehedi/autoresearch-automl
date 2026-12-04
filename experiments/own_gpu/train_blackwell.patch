@@ -1,0 +1,61 @@
+diff --git a/train.py b/train.py
+index d0d1c52..ea9ac22 100644
+--- a/train.py
++++ b/train.py
+@@ -23,11 +23,20 @@ if _mem_frac:
+ import torch.nn as nn
+ import torch.nn.functional as F
+ 
+-from kernels import get_kernel
+-cap = torch.cuda.get_device_capability()
+-# varunneal's FA3 is Hopper only, use kernels-community on non-Hopper GPUs
+-repo = "varunneal/flash-attention-3" if cap == (9, 0) else "kernels-community/flash-attn3"
+-fa3 = get_kernel(repo).flash_attn_interface
++from torch.nn.attention.flex_attention import flex_attention, create_block_mask
++# Local patch: FA3 has no sm_120 (Blackwell workstation) build, so use PyTorch flex_attention
++# with an equivalent causal sliding-window mask (window_size=(w, 0) => attend to q-w <= k <= q).
++_BLOCK_MASKS = {}
++
++
++def get_block_mask(seq_len, window, device):
++    key = (seq_len, window, str(device))
++    if key not in _BLOCK_MASKS:
++        def mask_mod(b, h, q_idx, kv_idx):
++            return (q_idx >= kv_idx) & (q_idx - kv_idx <= window)
++        _BLOCK_MASKS[key] = create_block_mask(mask_mod, None, None, seq_len, seq_len, device=device)
++    return _BLOCK_MASKS[key]
++
+ 
+ from prepare import MAX_SEQ_LEN, TIME_BUDGET, Tokenizer, make_dataloader, evaluate_bpb
+ 
+@@ -96,8 +105,10 @@ class CausalSelfAttention(nn.Module):
+         q, k = apply_rotary_emb(q, cos, sin), apply_rotary_emb(k, cos, sin)
+         q, k = norm(q), norm(k)
+ 
+-        y = fa3.flash_attn_func(q, k, v, causal=True, window_size=window_size)
+-        y = y.contiguous().view(B, T, -1)
++        block_mask = get_block_mask(T, window_size[0], q.device)
++        y = flex_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
++                           block_mask=block_mask, enable_gqa=self.n_kv_head != self.n_head)
++        y = y.transpose(1, 2).contiguous().view(B, T, -1)
+         y = self.c_proj(y)
+         return y
+ 
+@@ -454,7 +465,7 @@ FINAL_LR_FRAC = 0.0     # final LR as fraction of initial
+ 
+ # Model size
+ DEPTH = 8
+-DEVICE_BATCH_SIZE = 128
++DEVICE_BATCH_SIZE = 32  # paper default 128; reduced to fit a 48 GB GPU (accumulation keeps the effective batch)
+ 
+ # ---------------------------------------------------------------------------
+ # Setup: tokenizer, model, optimizer, dataloader
+@@ -511,6 +522,8 @@ optimizer = model.setup_optimizer(
+     weight_decay=WEIGHT_DECAY,
+ )
+ 
++for _w in set(w[0] for w in model.window_sizes):
++    get_block_mask(MAX_SEQ_LEN, _w, device)
+ model = torch.compile(model, dynamic=False)
+ 
+ train_loader = make_dataloader(tokenizer, DEVICE_BATCH_SIZE, MAX_SEQ_LEN, "train")

@@ -107,7 +107,7 @@ Grey dots are all trials, colored dots are new bests, staircase is the incumbent
 | DEPTH | int | 4 – 24 | | 8 |
 | ASPECT_RATIO | int | 32 – 128 | | 64 |
 | HEAD_DIM | int | 64 – 256 | yes | 128 |
-| DEVICE_BATCH_SIZE | int | 32 – 256 | yes | 128 |
+| DEVICE_BATCH_SIZE | int | 32 – 256 (local 48 GB fork: 8 – 32) | yes | 128 (local: 32) |
 | TOTAL_BATCH_SIZE | int | 65 536 – 2 097 152 | yes | 524 288 |
 | EMBEDDING_LR | float | 0.01 – 2.0 | yes | 0.6 |
 | UNEMBEDDING_LR | float | 0.0005 – 0.05 | yes | 0.004 |

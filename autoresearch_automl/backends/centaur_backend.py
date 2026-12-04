@@ -194,27 +194,17 @@ class CentaurBackend(HPOBackend):
         logger.info("Seeded baseline trial into Centaur: %s", results)
 
     def replay(self, history: list[tuple[dict, float, dict]]) -> None:
-        self._replaying = True
-        distributions = self._build_distributions()
-        for config, budget, results in history:
-            values = [results.get(obj, float("inf")) for obj in self._objectives]
-            if any(v == float("inf") for v in values):
-                state = optuna.trial.TrialState.FAIL
-                trial_values = None
-            else:
-                state = optuna.trial.TrialState.COMPLETE
-                trial_values = [values[0]]
+        """Resume: rebuild the CMA-ES state (not just the trial list) by ask/tell replay."""
+        from autoresearch_automl.backends.cma_resume import replay_via_ask_tell
 
-            frozen = optuna.trial.create_trial(
-                params=config,
-                distributions=distributions,
-                values=trial_values,
-                state=state,
-            )
-            self._study.add_trial(frozen)
+        def _record(config, budget, results):
             self._results.append((config, budget, dict(results)))
             self._trial_count += 1
-        self._replaying = False
+
+        replay_via_ask_tell(
+            self._study, self._optuna_mapping, self._build_distributions(), history,
+            objective=self._objectives[0], failure_penalty=self.FAILURE_PENALTY, on_trial=_record,
+        )
         logger.info("Replayed %d trials into Centaur study", len(history))
 
     # ── Private helpers ──────────────────────────────────────────────

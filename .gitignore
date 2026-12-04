@@ -217,3 +217,7 @@ autoresearch/
 # Experiment outputs (lived in git briefly; now backed up to Dropbox)
 results/
 private/
+
+# Local machine files
+.claude/settings.local.json
+.env.*
