@@ -5,14 +5,17 @@
 #
 #   bash two_pc/pc1_start_experiment.sh [backend] [seed] [hours]
 #
-#   backend : centaur (CMA-ES + LLM on PC-2, default)  or  cma_es (no LLM, PC-2 not needed)
+#   backend : moon_tune (proposed method: CMA-ES + LLM on PC-2, default)
+#             cma_es    (plain CMA-ES, the baseline; no LLM, PC-2 not needed)
+#             centaur   (the paper's method; kept for reference)
 #   seed    : random seed, default 0
 #   hours   : TRAINING-time budget in hours, default 10 (same as the finished seed-0 runs)
 #
 # Examples
-#   bash two_pc/pc1_start_experiment.sh                    # centaur, seed 0, 10 h
-#   bash two_pc/pc1_start_experiment.sh centaur 1 10       # centaur, seed 1
-#   bash two_pc/pc1_start_experiment.sh cma_es 1 10        # plain CMA-ES, seed 1
+#   bash two_pc/pc1_start_experiment.sh                    # moon_tune, seed 0, 10 h
+#   bash two_pc/pc1_start_experiment.sh moon_tune 1 10     # moon_tune, seed 1
+#   bash two_pc/pc1_start_experiment.sh cma_es 0 10        # plain CMA-ES, seed 0
+# Only ONE experiment at a time: each one uses the whole GPU.
 #
 # The run is started in the background ("detached"): you may close the terminal.
 # Watch it:   tail -f <results_dir>/supervisor.log
@@ -23,7 +26,7 @@
 set -euo pipefail
 
 # ---- 1. Read the command-line arguments (or use the defaults) ----
-BACKEND="${1:-centaur}"
+BACKEND="${1:-moon_tune}"
 SEED="${2:-0}"
 HOURS="${3:-10}"
 
@@ -52,16 +55,14 @@ done
 
 # ---- 4. Choose a results folder ----
 # A NEW folder per setup, so these runs never mix with the finished single-PC runs.
-# e.g. results/centaur_qwen3_5_0_8b_twopc/seed_0   or   results/cma_es_twopc/seed_1
-# The model slug turns "Qwen/Qwen3.5-0.8B" into "qwen3_5_0_8b".
+# e.g. results/moon_tune_qwen3_5_0_8b_twopc/seed_0   or   results/cma_es_twopc/seed_1
+# The model slug turns "Qwen/Qwen3.5-0.8B" into "qwen3_5_0_8b" (the LLM is part of the method's name).
 MODEL_SLUG="$(echo "${MODEL##*/}" | tr 'A-Z' 'a-z' | tr '.-' '__')"
-if [ "$BACKEND" = "centaur" ]; then
-    RESULTS="$REPO/results/centaur_${MODEL_SLUG}_twopc/seed_${SEED}"
-elif [ "$BACKEND" = "cma_es" ]; then
-    RESULTS="$REPO/results/cma_es_twopc/seed_${SEED}"
-else
-    echo "ERROR: backend must be 'centaur' or 'cma_es', got '$BACKEND'"; exit 1
-fi
+case "$BACKEND" in
+    moon_tune|centaur) RESULTS="$REPO/results/${BACKEND}_${MODEL_SLUG}_twopc/seed_${SEED}"; USES_LLM=1 ;;
+    cma_es)            RESULTS="$REPO/results/cma_es_twopc/seed_${SEED}";                   USES_LLM=0 ;;
+    *) echo "ERROR: backend must be moon_tune, cma_es or centaur, got '$BACKEND'"; exit 1 ;;
+esac
 mkdir -p "$RESULTS"
 
 # ---- 5. Refuse to start a second copy on the same folder ----
@@ -77,16 +78,27 @@ fi
 # An old STOP file would make the new supervisor exit at once, so remove it.
 rm -f "$RESULTS/STOP"
 
-# ---- 6. For centaur, make sure PC-2 answers before spending GPU time ----
-if [ "$BACKEND" = "centaur" ]; then
+# ---- 6. For the LLM methods, make sure PC-2 answers before spending GPU time ----
+if [ "$USES_LLM" = "1" ]; then
     bash "$HERE/pc1_check_vllm.sh"
 fi
+
+# ---- 6b. Tell Moon-Tune's prompt which GPU it is tuning for ----
+# The LLM uses this to judge out-of-memory risk. Read from nvidia-smi now, so it is always accurate.
+#   MOON_TUNE_GPU  : e.g. "NVIDIA RTX PRO 5000 Blackwell (48 GB)"
+#   AVAILABLE_VRAM : free memory right now, e.g. "~40GB" (other programs on the PC use the rest)
+GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)"
+GPU_TOTAL_GB=$(( $(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1) / 1024 ))
+GPU_FREE_GB=$(( $(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -1) / 1024 ))
+export MOON_TUNE_GPU="$GPU_NAME (${GPU_TOTAL_GB} GB)"
+export AVAILABLE_VRAM="~${GPU_FREE_GB}GB"
+echo "GPU: $MOON_TUNE_GPU, $AVAILABLE_VRAM free"
 
 # ---- 7. Start the supervisor in the background ----
 # nohup        : keep running after the terminal closes.
 # setsid       : own process group, so Ctrl+C in this terminal does not reach it.
-# --mem-fraction 0.72 : SAME training-memory cap as all earlier runs. Do not change it,
-#                       or the new results are no longer comparable to the old ones.
+# --mem-fraction 1.0  : no memory cap, training may use the whole GPU (vLLM is on PC-2 now).
+#                       Every compared run (moon_tune AND cma_es) must use the same value.
 # Training time counts only train.py's own training seconds (LLM time is free),
 # so HOURS h of training takes a few more hours of wall-clock time.
 TIME_BUDGET=$(( HOURS * 3600 ))
@@ -103,7 +115,7 @@ nohup setsid "$OUTER_PY" "$REPO/centaur_supervisor.py" \
     --api-key "$API_KEY" \
     --model "$MODEL" \
     --llm-ratio 0.3 \
-    --mem-fraction 0.72 \
+    --mem-fraction 1.0 \
     > "$RESULTS/supervisor.out" 2>&1 < /dev/null &
 
 # ---- 8. Tell the user where everything is ----

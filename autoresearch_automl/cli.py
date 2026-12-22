@@ -25,6 +25,8 @@ BACKEND_REGISTRY = {
     "cma_es": "autoresearch_automl.backends.cma_es_backend:CmaESBackend",
     "centaur": "autoresearch_automl.backends.centaur_backend:CentaurBackend",
     "centaur_claude_code": "autoresearch_automl.backends.centaur_claude_code_backend:CentaurClaudeCodeBackend",
+    # Proposed method (CMA-ES + LLM, later with training dynamics). See backends/moon_tune_backend.py.
+    "moon_tune": "autoresearch_automl.backends.moon_tune_backend:MoonTuneBackend",
 }
 
 
@@ -100,11 +102,11 @@ def run(
     backend_kwargs = {}
     if backend == "optuna" and storage:
         backend_kwargs["storage"] = storage
-    if llm_model and backend in ("karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "llambo", "llambo_original", "centaur", "centaur_claude_code"):
+    if llm_model and backend in ("karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "llambo", "llambo_original", "centaur", "centaur_claude_code", "moon_tune"):
         backend_kwargs["model"] = llm_model
-    if backend in ("llambo", "llambo_original", "karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "centaur", "centaur_claude_code"):
+    if backend in ("llambo", "llambo_original", "karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "centaur", "centaur_claude_code", "moon_tune"):
         backend_kwargs["log_dir"] = Path(results_dir)
-    if llm_ratio is not None and backend in ("centaur", "centaur_claude_code"):
+    if llm_ratio is not None and backend in ("centaur", "centaur_claude_code", "moon_tune"):
         backend_kwargs["llm_ratio"] = llm_ratio
     hpo_backend = _load_backend(backend, **backend_kwargs)
 
@@ -148,9 +150,9 @@ def benchmark(method: str, scenario: str, seed: int, train_py: str, results_dir:
 
     sc = get_scenario(scenario)
     backend_kwargs = {}
-    if llm_model and method in ("karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "llambo", "llambo_original", "centaur", "centaur_claude_code"):
+    if llm_model and method in ("karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "llambo", "llambo_original", "centaur", "centaur_claude_code", "moon_tune"):
         backend_kwargs["model"] = llm_model
-    if method in ("llambo", "llambo_original", "karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "centaur", "centaur_claude_code"):
+    if method in ("llambo", "llambo_original", "karpathy_agent_hps", "karpathy_agent_hps_claude_code", "karpathy_agent", "karpathy_agent_claude_code", "centaur", "centaur_claude_code", "moon_tune"):
         backend_kwargs["log_dir"] = Path(results_dir)
     hpo_backend = _load_backend(method, **backend_kwargs)
 

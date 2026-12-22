@@ -38,10 +38,11 @@ KNOWN_HP_METADATA: dict[str, dict] = {
     "DEPTH": {"type": "int", "low": 4, "high": 24},
     "ASPECT_RATIO": {"type": "int", "low": 32, "high": 128},
     "HEAD_DIM": {"type": "int", "low": 64, "high": 256, "log": True},
-    # Hardware-adapted (48 GB GPU shared with vLLM): peak VRAM ~0.6 GB per sample at depth 8, so >32 never fits.
-    # Paper range was 32-256 on an H200. DEVICE_BATCH_SIZE only changes memory/speed (gradient accumulation keeps
-    # TOTAL_BATCH_SIZE fixed), not the optimisation math.
-    "DEVICE_BATCH_SIZE": {"type": "int", "low": 8, "high": 32, "log": True},
+    # Hardware-adapted (48 GB GPU, used ONLY for training since vLLM moved to PC-2): peak VRAM ~0.6 GB per sample
+    # at depth 8 (batch 64 = 37.4 GB fits; 128 cannot). Paper range was 32-256 on an H200. The earlier single-PC
+    # runs used 8-32 because vLLM shared the GPU. DEVICE_BATCH_SIZE only changes memory/speed (gradient
+    # accumulation keeps TOTAL_BATCH_SIZE fixed), not the optimisation math.
+    "DEVICE_BATCH_SIZE": {"type": "int", "low": 8, "high": 64, "log": True},
     # Optimization
     "TOTAL_BATCH_SIZE": {"type": "int", "low": 65536, "high": 2097152, "log": True},
     "EMBEDDING_LR": {"type": "float", "low": 0.01, "high": 2.0, "log": True},

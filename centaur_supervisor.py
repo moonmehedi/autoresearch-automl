@@ -127,12 +127,15 @@ def main() -> int:
     ap.add_argument("--api-key", default=os.environ.get("VLLM_API_KEY", "dummy"),
                     help="API key the vLLM server was started with (default: $VLLM_API_KEY or 'dummy')")
     ap.add_argument("--model", default="Qwen/Qwen3.5-0.8B")
-    ap.add_argument("--backend", default="centaur", choices=["centaur", "cma_es"],
-                    help="centaur needs vLLM; cma_es is the raw optimizer (no LLM, vLLM not needed)")
+    # moon_tune (proposed method) and centaur need vLLM; cma_es is the raw optimizer (no LLM, vLLM not needed)
+    ap.add_argument("--backend", default="centaur", choices=["moon_tune", "centaur", "cma_es"],
+                    help="moon_tune / centaur need vLLM; cma_es does not")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--time-budget", type=float, required=True, help="training-time budget in seconds")
     ap.add_argument("--llm-ratio", type=float, default=0.3)
-    ap.add_argument("--mem-fraction", type=float, default=0.72)
+    # Share of the GPU memory train.py may use (CUDA_MEM_FRACTION). 1.0 = no cap: training may use the whole GPU.
+    # (Earlier single-PC runs used 0.72 because vLLM shared the GPU.) Use the SAME value for all compared methods.
+    ap.add_argument("--mem-fraction", type=float, default=1.0)
     ap.add_argument("--trials", type=int, default=9999)
     ap.add_argument("--max-no-progress", type=int, default=5, help="give up after this many restarts without a new trial")
     ap.add_argument("--cli-override", default=None, help="(testing) JSON list replacing the CLI command")
@@ -178,7 +181,7 @@ def main() -> int:
         TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"), TRITON_CACHE_DIR=str(cache / "triton"),  # persistent compile cache
         PYTHONUNBUFFERED="1",
     )
-    uses_llm = args.backend == "centaur"
+    uses_llm = args.backend in ("centaur", "moon_tune")  # these call the LLM, so they wait for vLLM
     cli = json.loads(args.cli_override) if args.cli_override else [
         args.python, "-m", "autoresearch_automl.cli", "run", "--backend", args.backend,
         "--trials", str(args.trials), "--budget-max", "300", "--seed", str(args.seed),

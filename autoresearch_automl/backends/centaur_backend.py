@@ -51,6 +51,8 @@ class CentaurBackend(HPOBackend):
     """
 
     FAILURE_PENALTY = 100.0
+    # Prompt sent to the LLM on LLM turns. A subclass (e.g. MoonTuneBackend) can set its own.
+    PROMPT_TEMPLATE = SUGGEST_PROMPT
 
     def __init__(
         self,
@@ -227,7 +229,7 @@ class CentaurBackend(HPOBackend):
         cma_analysis = self._format_cma_analysis(cma_state, cma_config)
 
         available_vram = os.environ.get("AVAILABLE_VRAM", "~120GB")
-        prompt = SUGGEST_PROMPT.format(
+        prompt = self.PROMPT_TEMPLATE.format(
             space_description=self._format_space(),
             cma_analysis=cma_analysis,
             history=self._format_history() or "(no evaluations yet)",
@@ -479,7 +481,8 @@ class CentaurBackend(HPOBackend):
         record["val_bpb"] = results.get(self._objectives[0])
         record["error"] = results.get("_error")
 
-        prefix = f"centaur_seed{self._seed}_trial{self._trial_count}"
+        # Per-LLM-call log file, named after the backend (centaur_seed0_trial13.jsonl, moon_tune_seed0_...)
+        prefix = f"{self.name}_seed{self._seed}_trial{self._trial_count}"
 
         with open(self._log_dir / f"{prefix}.jsonl", "w") as f:
             f.write(json.dumps(record, indent=2) + "\n")
