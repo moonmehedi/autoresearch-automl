@@ -116,7 +116,21 @@ the method; if it changes, all Moon-Tune runs being compared must use the same m
 3. Put a compact dynamics summary into the Moon-Tune prompt (`_format_dynamics`).
 4. Later: multi-agent framework; fine-tuning (branch `Finetuning-LLM`).
 
-## 7. Rules that must not be broken
+## 7. Measured facts
+
+**NanoChat training memory (fitted on 240 successful trials, max error 0.16 GB):**
+`peak_GB ≈ 76.8·B·D·W/1e6 + 0.246·B + 0.174·D·W²/1e6 + 0.24`, where B = DEVICE_BATCH_SIZE,
+D = DEPTH, W = model width = DEPTH·ASPECT_RATIO rounded up to a multiple of HEAD_DIM.
+* Default config (depth 8, width 512): 5.1 / 9.6 / 18.5 / 36.5 GB at B = 8 / 16 / 32 / 64.
+* Best configs found so far (depth 9–10, width 512, about 60M parameters): 5.8–10.9 GB.
+* About 40% of the search space fits in 26–30 GB and 55% in 40 GB. The rest are large models that run
+  out of memory on either card.
+* The Centaur prompt is about 4.6K tokens (16K characters). Training dynamics will make it longer.
+* Open (2026-12-22): the user is deciding which PC trains and which serves vLLM, because the new
+  proposal may need a large LLM. Memory alone favours training on the 32 GB PC; **GPU speed decides**,
+  since a 5-minute trial's result depends on throughput. Measure first.
+
+## 8. Rules that must not be broken
 
 * Moon-Tune and CMA-ES always run with the same `train.py`, search space, memory fraction, seeds and hours.
 * One experiment at a time on PC-1 (each uses the whole GPU).
