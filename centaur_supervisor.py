@@ -29,6 +29,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +37,7 @@ NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 # ----------------------------------------------------------------------------- helpers
+#check if vLLM is reachable (health endpoint returns 200)
 def vllm_ok(base_url: str, timeout: float = 5.0) -> bool:
     url = base_url.rstrip("/")
     url = (url[:-3] if url.endswith("/v1") else url) + "/health"
@@ -119,7 +121,11 @@ def main() -> int:
     ap.add_argument("--results-dir", required=True)
     ap.add_argument("--python", required=True, help="interpreter that has autoresearch_automl installed")
     ap.add_argument("--train-venv-bin", required=True, help="bin/ dir whose `python` has torch (runner calls plain `python`)")
+    # Where the vLLM server lives. Same PC: http://127.0.0.1:8000/v1. Two PCs: http://<PC-2 IP>:8000/v1
     ap.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
+    # Must equal vLLM's --api-key. "dummy" works for a local vLLM started without --api-key.
+    ap.add_argument("--api-key", default=os.environ.get("VLLM_API_KEY", "dummy"),
+                    help="API key the vLLM server was started with (default: $VLLM_API_KEY or 'dummy')")
     ap.add_argument("--model", default="Qwen/Qwen3.5-0.8B")
     ap.add_argument("--backend", default="centaur", choices=["centaur", "cma_es"],
                     help="centaur needs vLLM; cma_es is the raw optimizer (no LLM, vLLM not needed)")
@@ -157,11 +163,17 @@ def main() -> int:
         os.replace(tmp, state_file)
 
     cache = repo / ".cache"
+    # Hosts that must be reached directly, never through an HTTP proxy: this PC, plus the
+    # vLLM host (PC-2 in the two-PC setup). Without this, the OpenAI client would send
+    # requests for PC-2 to a proxy if one is configured, and they would fail.
+    vllm_host = urllib.parse.urlparse(args.base_url).hostname or "127.0.0.1"
+    no_proxy = ",".join(dict.fromkeys(["127.0.0.1", "localhost", vllm_host]))
+    # Environment for the CLI and the train.py trials it starts.
     env = dict(os.environ)
     env.update(
         PATH=f"{args.train_venv_bin}{os.pathsep}{env.get('PATH', '')}",  # runner launches trials with plain `python`
-        OPENAI_BASE_URL=args.base_url, OPENAI_API_KEY="dummy",
-        no_proxy="127.0.0.1,localhost", NO_PROXY="127.0.0.1,localhost",
+        OPENAI_BASE_URL=args.base_url, OPENAI_API_KEY=args.api_key,  # the backend's OpenAI client reads these two
+        no_proxy=no_proxy, NO_PROXY=no_proxy,
         CUDA_MEM_FRACTION=str(args.mem_fraction),
         TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"), TRITON_CACHE_DIR=str(cache / "triton"),  # persistent compile cache
         PYTHONUNBUFFERED="1",

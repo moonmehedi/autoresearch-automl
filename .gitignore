@@ -221,3 +221,6 @@ private/
 # Local machine files
 .claude/settings.local.json
 .env.*
+
+# Two-PC setup: private settings (PC-2 IP, API key). Only the .example file is committed.
+two_pc/two_pc.env

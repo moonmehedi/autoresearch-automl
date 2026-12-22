@@ -32,6 +32,7 @@ Previous evaluations (last 20):
 
 {incumbent_info}
 
+
 Use CMA-ES's analysis as guidance:
 - If CMA-ES is converging (low sigma), exploit near its mean
 - If sigma is large, CMA-ES is still exploring — help by using your transformer knowledge
@@ -103,14 +104,14 @@ class CentaurBackend(HPOBackend):
         )
 
     def suggest(self) -> tuple[dict[str, Any], float]:
-        trial = self._study.ask()
-        self._pending_trial = trial
+        trial = self._study.ask()  # assign a trial number but dont has any value yet
+        self._pending_trial = trial # pending trial that we will fill later
 
         # Get CMA-ES suggested config
         cma_config = {}
         for hp_name, mapping in self._optuna_mapping.items():
             method = getattr(trial, mapping["method"])
-            cma_config[hp_name] = method(**mapping["kwargs"])
+            cma_config[hp_name] = method(**mapping["kwargs"]) # each suggest call ask optunna one value and optuan asks its sampler, here the sampler is CMA-ES
 
         # Decide if this is an LLM trial
         use_llm = self._should_use_llm()
