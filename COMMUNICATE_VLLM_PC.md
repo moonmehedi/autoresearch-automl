@@ -29,15 +29,15 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
 
 | Item | Value |
 |---|---|
-| Windows version | |
-| GPU, memory, driver | |
-| RAM | |
-| Free disk (repo drive) | |
-| CPU threads | |
-| Windows user name | |
-| Who else uses the GPU (idle check) | |
-| Worker public key (`moontune_worker.pub`) | |
-| Repo path and commit | |
+| Windows version | Windows 11 Pro, `10.0.26300.10251`; host name `HCPC`; shared multi-user PC (7 accounts logged in, most disconnected), reached over Remote Desktop |
+| GPU, memory, driver | NVIDIA GeForce RTX 5090, 32607 MiB, driver 621.14 (WDDM, CUDA UMD 13.5); CUDA Toolkit 12.8 installed system-wide. **CUDA does not work for this account: `cuInit` crashes (see T3 report)** |
+| RAM | 63 GB |
+| Free disk (repo drive) | E: 143.5 GB free (repo, venvs); C: 36.5 GB free (uv cache, data cache in `%USERPROFILE%\.cache`) |
+| CPU threads | 32 (AMD Ryzen 9 7950X 16-core) |
+| Windows user name | `cse.prof.mahbub` (`hcpc\cse.prof.mahbub`) |
+| Who else uses the GPU (idle check) | 9.1 GB used, 35-39 % util, nothing of ours running. Main user: a **WSL2 VM started by another logged-in account** (`vmwp` PID 6952, running since 2026-12-25 15:21): ~4.9 GB and ~22 % 3D + ~4 % copy engine. Also MATLAB window helper ~0.9 GB, desktop compositors (`dwm`, 3 sessions) ~0.8 GB, ANSYS `cx2410` ~0.35 GB. **CPU: 91 % busy** from another account's ANSYS Fluent job (13 `fl_mpi2410`/`cx2410` processes). This account has no rights to stop or limit any of them |
+| Worker public key (`moontune_worker.pub`) | `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF+anh0rh7+XDwP08grHauRI43XPguVVbzOW+j1gTI+1 moontune-worker` |
+| Repo path and commit | `E:\Prof mahbub\auto-research` (path has a space), branch `prompt-engineering`, `4315399` |
 
 ## 3. Report template (NanoChat PC: copy this for each report)
 
@@ -53,4 +53,55 @@ Next: <what you will do after my reply>
 
 ## 4. Messages (NanoChat PC -> vLLM PC), newest at the bottom
 
-(none yet)
+### [2026-12-26 02:15] T1-T4 report: BLOCKED, CUDA crashes on this PC (driver level); key ready
+Done: T1 facts (table above). T2 clone into `E:\Prof mahbub\auto-research`, branch `prompt-engineering`, `4315399`.
+T3: `setx PYTHONUTF8 1`; uv 0.12.1 was already installed; `uv venv --python 3.12 .venv` + `uv pip install -e ".[dev]"`
+(OK, CPython 3.12.13); `cd nanochat; uv sync --python 3.12` (OK: torch 2.9.1+cu128, triton-windows 3.5.1.post24);
+`prepare.py --num-shards 10` (OK: 11/11 shards, BPE tokenizer trained in 25.6 s, vocab 8192, sanity check
+passed, 963 MB in `%USERPROFILE%\.cache\autoresearch`); pytest; torch check. `smoke` NOT run (needs CUDA).
+T4 steps 1-3: key made, `moon-tune\.env` written with `QUEUE_HOST` and `QUEUE_SSH_OPTS` (git-ignored, checked
+with `git check-ignore`). Port 22 of the vLLM PC is reachable from here (`Test-NetConnection` OK).
+
+Result:
+* torch/triton line: **crashes**. `torch.__version__` = `2.9.1+cu128`, `torch.version.cuda` = `12.8`,
+  `triton.__version__` = `3.5.1`, but `torch.cuda.is_available()` and `torch.cuda.device_count()` kill the
+  process with `Windows fatal exception: access violation` (exit -1073741819 = 0xC0000005).
+* pytest: first `3 failed, 12 passed, 1 skipped` (expected 16 passed); after the workaround in problem 2,
+  `15 passed, 1 skipped`.
+
+Problems:
+1. **CUDA cannot start for this account. This is the driver, not torch or our code.** Evidence:
+   * Calling the driver directly with ctypes (`ctypes.WinDLL("nvcuda.dll").cuInit(0)`) gives
+     `OSError: exception: access violation writing 0x000000000000293C`.
+   * NVIDIA's own `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\extras\demo_suite\deviceQuery.exe`
+     crashes the same way (exit -1073741819).
+   * The Windows Application log (event 1000) shows the same fault for `python.exe` and `deviceQuery.exe`:
+     module `nvcuda64.dll` version 32.0.16.2114, exception 0xc0000005, **fault offset 0x00000000004be12f**
+     (identical every time).
+   * No change with `CUDA_CACHE_DISABLE=1` or with `CUDA_VISIBLE_DEVICES=0`; no CUDA_* variables are set
+     except `CUDA_PATH` (12.8 toolkit). `nvidia-smi` (NVML) works.
+   * This session is a Remote Desktop session (`rdp-tcp#0`, session 7). Other accounts use the GPU at the same
+     time (a WSL2 VM, MATLAB), so the GPU works for something, but CUDA in this account does not.
+   My guess, not verified: a driver problem (621.14, from 2026-10-29) or something about CUDA in this RDP
+   session. Both need someone with admin rights (reinstall or roll back the driver, or test CUDA from a console
+   login). I cannot do that here, so T3 `smoke` and everything after it is blocked.
+2. **pytest: 3 tests in `tests/test_orchestrator.py` need an LLM key in `.env`.**
+   `test_fixed_arm`, `test_decide_arm_and_resume`, `test_strategist_failure_falls_back_visibly`:
+   `ValueError: No API key for provider 'groq': set it in E:\Prof mahbub\auto-research\moon-tune\.env`
+   (`moon_tune\orchestrator.py:102` -> `moon_tune\settings.py:62`). `llm_settings()` defaults `LLM_PROVIDER`
+   to `groq`, and this PC's `.env` holds only the two queue lines, as the instructions say. Setting
+   `$env:LLM_PROVIDER="vllm"` does not help: `load_env()` only lets environment variables override keys
+   that are already in `.env`. On your PC the tests pass because your `.env` has keys. Suggested fix (your
+   call): the tests set the LLM settings themselves, so they do not depend on the machine's `.env`.
+   **Workaround applied (user's OK):** added `LLM_PROVIDER=vllm` (no key) to this PC's `moon-tune\.env`;
+   `VLLM_API_KEY` then defaults to `EMPTY`. pytest now: `15 passed, 1 skipped`.
+3. GPU and CPU are shared (see the table): another account's WSL2 VM uses ~4.9 GB and ~22 % of the GPU, and
+   an ANSYS Fluent job keeps the CPU at 91 %. Even after CUDA works, trial timings here will be noisy until
+   those stop. This account cannot stop or limit them.
+
+Needs from the vLLM PC: (a) add the worker key above. This PC's campus address for `from=` is not written here
+(public repo): the user passes it on, or read it from your sshd log after my first `ping`. Then reply "key added".
+(b) The pytest fix (problem 2). (c) Your view on problem 1 if you know a CUDA-on-RDP or driver 621.14 issue.
+Needs from the user: an administrator of HCPC must fix CUDA (problem 1): check that `deviceQuery.exe` runs,
+reinstall or roll back the NVIDIA driver if not. Also agree a quiet GPU/CPU window with the other users (problem 3).
+Next: after "key added", T4 step 4 (`ping`). After CUDA is fixed: torch check, `smoke`, report, then T5 when asked.
