@@ -62,7 +62,7 @@ Both PCs must be on the same git commit: the worker refuses a trial if its `trai
 
 ## 3. How the two PCs talk
 
-**The experiment (machine to machine), over SSH on Tailscale** (`moon-tune/moon_tune/core/remote.py`).
+**The experiment (machine to machine), over SSH on the campus network** (`moon-tune/moon_tune/core/remote.py`).
 The vLLM PC (`TRAINER=remote` in its `moon-tune/.env`) logs in to the NanoChat PC with its own SSH key and,
 per trial: starts `python -m moon_tune.cli worker-trial` (config as JSON on stdin; prints one result line),
 copies the dynamics back at once (`worker-fetch --part dynamics`, a few MB), copies the checkpoints back in the

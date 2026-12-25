@@ -52,9 +52,7 @@ You are joining a research project on **hyperparameter optimisation (HPO) with L
 **T1. Check the machine.** Fill the facts table in `COMMUNICATE_VLLM_PC.md`: Windows version (`cmd /c ver`),
 `nvidia-smi` (GPU, memory, driver), RAM, free disk on the repo drive (`Get-PSDrive C`), CPU threads
 (`$env:NUMBER_OF_PROCESSORS`), `git --version`, your Windows user name (`whoami`), and the network:
-`tailscale status` (this PC's Tailscale name and IP) and `ping -n 2 100.66.184.116` (the vLLM PC).
-If Tailscale is missing or the ping fails, ask the user to install Tailscale and sign in to the same tailnet
-as the vLLM PC. Disk needed here: ~25 GB (environments ~10 GB, uv cache ~10 GB, data 1 GB, one trial at a
+this PC's host name (`hostname`). Both PCs are on the same campus network, so Tailscale is not needed. Disk needed here: ~25 GB (environments ~10 GB, uv cache ~10 GB, data 1 GB, one trial at a
 time ~1-3 GB); everything else is stored on the vLLM PC.
 
 **T2. Get the code** (skip if you are reading this from a clone already):
@@ -101,8 +99,9 @@ if ($admin) {
   New-Item -ItemType Directory -Force $HOME\.ssh | Out-Null; Add-Content -Path $HOME\.ssh\authorized_keys -Value $key
 }
 ```
-Keep the default SSH shell (cmd.exe); the vLLM PC's commands expect it. Report: done or the error, your
-Windows user name, the Tailscale IP, and the full path of `moon-tune\.venv\Scripts\python.exe`.
+Keep the default SSH shell (cmd.exe); the vLLM PC's commands expect it. Port 22 must be reachable from the
+campus network (the firewall rule above). Report: done or the error, your Windows user name, and the full
+path of `moon-tune\.venv\Scripts\python.exe`.
 
 **T5. Wait.** The vLLM PC then runs `check-worker` (SSH, same code, GPU, disk) and a preflight trial on your
 GPU from its side, and tells you the result. Leave the PC on and logged in; do not run anything heavy on

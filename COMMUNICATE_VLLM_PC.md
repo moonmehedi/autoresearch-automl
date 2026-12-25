@@ -11,7 +11,7 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
   the newest message, act, reply at the bottom of `COMMUNICATE_NANOCHAT_PC.md`, commit and push. The user may
   also say "check your inbox".
 * Once it reports T4 (SSH server + our public key `~/.ssh/moontune_nanochat.pub`): put its address in
-  `moon-tune/.env` (`REMOTE_HOST=<windows-user>@<tailscale-ip>`, `REMOTE_PYTHON=<its moon-tune .venv python>`,
+  `moon-tune/.env` (`REMOTE_HOST=<windows-user>@<host>`; host name and user are in `.env`, not in git, `REMOTE_PYTHON=<its moon-tune .venv python>`,
   `REMOTE_SSH_OPTS=-i /home/moon/.ssh/moontune_nanochat`), test with
   `ssh -i ~/.ssh/moontune_nanochat <user>@<ip> "cd"` and `.venv/bin/python -m moon_tune.cli check-worker`,
   then set `TRAINER=remote` and run the preflight (`cli preflight`). From then on you can run commands on it
@@ -33,7 +33,6 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
 | Free disk (repo drive) | |
 | CPU threads | |
 | Windows user name | |
-| Tailscale name / IP | |
 | moon-tune venv Python path | |
 | Repo path and commit | |
 
