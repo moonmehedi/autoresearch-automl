@@ -57,22 +57,23 @@ class Trainer:
                  timeout_s: float = 1800.0):
         self.nanochat_dir = Path(nanochat_dir)
         self.python = python
-        self.source = (self.nanochat_dir / "train.py").read_text()
+        self.source = (self.nanochat_dir / "train.py").read_text(encoding="utf-8")
         self.work = self.nanochat_dir / f"train_{job_id}.py"
         self.extra_env = dict(extra_env or {})
         self.timeout_s = timeout_s
 
     def run(self, config: dict, dyn_dir: Path, log_path: Path) -> TrialResult:
-        self.work.write_text(self.source)
+        self.work.write_text(self.source, encoding="utf-8")
         ConfigInjector(self.work).inject_and_write(config)
         dyn_dir.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, **self.extra_env, "MOONTUNE_DYN_DIR": str(dyn_dir)}
+        env = {**os.environ, **self.extra_env, "MOONTUNE_DYN_DIR": str(dyn_dir), "PYTHONUTF8": "1",
+               "PYTHONIOENCODING": "utf-8"}
         if "MOONTUNE_TIME_BUDGET" not in self.extra_env:      # test-only override never leaks into real runs
             env.pop("MOONTUNE_TIME_BUDGET", None)
         machine_before = machine_snapshot()
         t0 = time.time()
         timed_out = False
-        with open(log_path, "w") as log:
+        with open(log_path, "w", encoding="utf-8") as log:
             try:
                 proc = subprocess.run([self.python, self.work.name], cwd=self.nanochat_dir, env=env,
                                       stdout=log, stderr=subprocess.STDOUT, timeout=self.timeout_s)
@@ -80,20 +81,22 @@ class Trainer:
             except subprocess.TimeoutExpired:
                 timed_out, code = True, -1
         wall = time.time() - t0
-        text = log_path.read_text(errors="replace")
+        text = log_path.read_text(encoding="utf-8", errors="replace")
         res = parse_output(text, code, wall, timed_out)
         res.machine = {"before": machine_before, "after": machine_snapshot()}
         return res
 
 
 def machine_snapshot() -> dict:
-    """Load average and free RAM: PC-1 is shared, and other users' load changes how much a 300 s trial trains."""
+    """CPU load and free RAM before/after a trial: other programs' load changes how much a 300 s trial trains."""
     snap = {}
     try:
-        snap["load1"], snap["load5"], _ = os.getloadavg()
-        info = dict(l.split(":", 1) for l in open("/proc/meminfo").read().splitlines() if ":" in l)
-        snap["mem_available_gb"] = round(int(info["MemAvailable"].split()[0]) / 2**20, 1)
-        snap["swap_free_gb"] = round(int(info["SwapFree"].split()[0]) / 2**20, 1)
+        import psutil
+        snap["cpu_percent"] = psutil.cpu_percent(interval=0.5)
+        if hasattr(os, "getloadavg"):
+            snap["load1"], snap["load5"], _ = os.getloadavg()
+        snap["mem_available_gb"] = round(psutil.virtual_memory().available / 2**30, 1)
+        snap["swap_free_gb"] = round(psutil.swap_memory().free / 2**30, 1)
     except Exception:
         pass
     return snap

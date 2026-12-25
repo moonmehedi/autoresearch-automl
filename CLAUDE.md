@@ -4,8 +4,8 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 
 | | NanoChat PC | vLLM PC |
 |---|---|---|
-| Machine | Windows 11 + WSL2 Ubuntu, 32 GB GPU | Linux, NVIDIA RTX PRO 5000 Blackwell 48 GB (shared with other users) |
-| How to tell | `uname -r` contains `microsoft` / `WSL` | `nvidia-smi` shows "RTX PRO 5000"; Tailscale IP 100.66.184.116 |
+| Machine | native Windows (VS Code + Claude extension), 32 GB GPU | Linux, NVIDIA RTX PRO 5000 Blackwell 48 GB (shared with other users) |
+| How to tell | Windows (`$env:OS` is `Windows_NT`) | `nvidia-smi` shows "RTX PRO 5000"; Tailscale IP 100.66.184.116 |
 | Job | trains NanoChat, runs CMA-ES, the agents, their tools, all experiment data | serves the LLM (vLLM) for the agents; **owns the code and docs** |
 | Your inbox | `COMMUNICATE_NANOCHAT_PC.md` | `COMMUNICATE_VLLM_PC.md` |
 | You write to | `COMMUNICATE_VLLM_PC.md` (append only) | `COMMUNICATE_NANOCHAT_PC.md` and every other tracked file |
@@ -32,8 +32,9 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 
 ## Always
 
-* Never put API keys, the vLLM server key, passwords or personal details in any tracked file or message.
-  The user passes the server key between the PCs privately.
+* **The GitHub repo is public.** Never put API keys, the vLLM server key, passwords or personal details in any
+  tracked file or message. The server key goes from the vLLM PC to the NanoChat PC by Tailscale file transfer
+  (Taildrop), or the user pastes it into the session.
 * Never commit `.env` files or `autoresearch-automl/two_pc/two_pc.env`.
 * Stay on branch `prompt-engineering`. Branches `main` and `Finetuning-LLM` still have the old layout (the
   `autoresearch-automl` files at the root): do not check them out here.

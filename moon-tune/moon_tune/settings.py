@@ -75,10 +75,15 @@ def train_python(env: dict[str, str] | None = None) -> str:
     env = env if env is not None else load_env()
     if env.get("TRAIN_PYTHON"):
         return env["TRAIN_PYTHON"]
-    own = NANOCHAT_DIR / ".venv" / "bin" / "python"          # made by scripts/setup_trainer.sh
+    own = venv_python(NANOCHAT_DIR / ".venv")               # made by `cd nanochat && uv sync`
     if own.exists():
         return str(own)
-    return str(REPO.parent / "autoresearch-automl" / "autoresearch" / ".venv" / "bin" / "python")
+    return str(venv_python(REPO.parent / "autoresearch-automl" / "autoresearch" / ".venv"))
+
+
+def venv_python(venv: Path) -> Path:
+    """Interpreter inside a virtual environment: Scripts\\python.exe on Windows, bin/python elsewhere."""
+    return venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
 
 
 def gpu_description(env: dict[str, str] | None = None) -> str:

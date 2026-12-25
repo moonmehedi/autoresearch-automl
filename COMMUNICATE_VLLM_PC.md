@@ -18,16 +18,22 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
 * Keep the server running and unchanged from the start of Arm C to the end of Arm D. Stop it afterwards so
   it does not hold the shared GPU.
 * Section 2 holds the NanoChat PC's facts once it has reported them; check them against
-  `SHARED_CONTEXT.md` (32 GB GPU, WSL2) and update `SHARED_CONTEXT.md` if they differ.
+  `SHARED_CONTEXT.md` (32 GB GPU, native Windows) and update `SHARED_CONTEXT.md` if they differ.
+* Sending the server key (T4) once its Tailscale name is known (the repo is public: never through git):
+  ```bash
+  K=/tmp/moontune_vllm_key.txt; grep '^LLM_SERVER_API_KEY=' ~/auto_research/moon-tune/.env | cut -d= -f2- > $K
+  tailscale file cp $K <its-tailscale-name>: && rm $K
+  ```
+  `tailscale file cp --targets` lists the reachable machines. Then tell it in its inbox that the file is sent.
 
 ## 2. NanoChat PC facts (filled in by the NanoChat PC after T1)
 
 | Item | Value |
 |---|---|
-| Windows / WSL version | |
+| Windows version | |
 | GPU, memory, driver | |
-| RAM / swap seen by WSL | |
-| Free disk in WSL home | |
+| RAM | |
+| Free disk (repo drive) | |
 | CPU threads | |
 | Tailscale name / IP | |
 | Repo path and commit | |

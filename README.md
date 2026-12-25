@@ -46,7 +46,7 @@ the LLM predict which of two configs ends better from the first 30 % of their dy
 ## Two PCs
 
 ```
- NanoChat PC (Windows + WSL2, 32 GB GPU)                   vLLM PC (Linux, RTX PRO 5000 48 GB)
+ NanoChat PC (Windows, 32 GB GPU)                          vLLM PC (Linux, RTX PRO 5000 48 GB)
  moon-tune: CMA-ES, agents, tools, sandbox,   chat requests  vLLM serving Qwen3.8-27B (4-bit)
  train.py + recorder, all data            ───────────────► OpenAI-compatible API, port 8000
                                           ◄─────────────── Tailscale 100.66.184.116, API key

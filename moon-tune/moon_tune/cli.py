@@ -1,6 +1,9 @@
 """Command line: python -m moon_tune.cli <command> ...
 
   run          run one arm for one seed (resumes automatically)
+  start        same as run, but restarts after a crash until the run is DONE or a STOP file appears
+  smoke        20-second training test on the GPU (is the setup able to train NanoChat at all?)
+  preflight    one full 300 s trial with the recorder, in a throwaway folder; prints its numbers
   check-llm    check the LLM endpoint: reachable, model exists, tool calling works
   status       short status of a run
   feasibility  Stage 2 offline check on a finished run
@@ -10,11 +13,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if os.name == "nt" and not sys.flags.utf8_mode and os.environ.get("MOONTUNE_UTF8") != "1":
+        # Windows defaults to a legacy text encoding; the code, prompts and notes are UTF-8.
+        env = {**os.environ, "MOONTUNE_UTF8": "1", "PYTHONUTF8": "1"}
+        return subprocess.call([sys.executable, "-X", "utf8", "-m", "moon_tune.cli", *argv], env=env)
     ap = argparse.ArgumentParser(prog="moon_tune")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -32,6 +43,13 @@ def main(argv=None) -> int:
     r.add_argument("--test-budget-seconds", type=int, help="TESTS ONLY: shorter trials")
     r.add_argument("--no-checkpoints", action="store_true")
 
+    st = sub.add_parser("start", help="run with automatic restart after a crash (foreground; keep the terminal open)")
+    st.add_argument("--arm", required=True, choices=["cma_es", "agent_fixed", "agent_decide"])
+    st.add_argument("--seed", type=int, default=0)
+    st.add_argument("--hours", type=float, default=10.0)
+
+    sub.add_parser("smoke", help="20-second GPU training test")
+    sub.add_parser("preflight", help="one full recorded 300 s trial in data/preflight/")
     sub.add_parser("check-llm", help="test the LLM endpoint configured in .env")
 
     s = sub.add_parser("status")
@@ -55,6 +73,10 @@ def main(argv=None) -> int:
                         test_budget_s=a.test_budget_seconds, checkpoints=not a.no_checkpoints)
         print(json.dumps(Orchestrator(cfg).run(), indent=1))
         return 0
+    if a.cmd == "start":
+        return start(a.arm, a.seed, a.hours)
+    if a.cmd in ("smoke", "preflight"):
+        return one_trial(a.cmd)
     if a.cmd == "check-llm":
         return check_llm()
     if a.cmd == "status":
@@ -65,6 +87,72 @@ def main(argv=None) -> int:
         print((a.run_dir / "feasibility" / "report.md").read_text())
         return 0
     return 1
+
+
+def _cli(*args: str) -> list[str]:
+    return [sys.executable, "-X", "utf8", "-m", "moon_tune.cli", *args]
+
+
+def one_trial(kind: str) -> int:
+    """smoke: 20 s of training, no checkpoints. preflight: one full 300 s trial. Both in a throwaway folder."""
+    from moon_tune.settings import DATA_DIR
+    out = DATA_DIR / "preflight" / f"{kind}_{time.strftime('%Y%m%d_%H%M%S')}"
+    extra = ["--test-budget-seconds", "20", "--no-checkpoints"] if kind == "smoke" else []
+    code = subprocess.call(_cli("run", "--arm", "cma_es", "--max-trials", "1", "--run-dir", str(out), *extra))
+    path = out / "trials.jsonl"
+    if not path.exists():
+        print(f"FAIL: no trial was recorded (exit code {code}); see {out / 'orchestrator.log'}")
+        return 1
+    r = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    print(f"\n=== {kind} ===  ({out})")
+    for k in ("status", "val_bpb", "training_seconds", "wall_seconds", "num_steps", "peak_vram_gb", "tok_per_sec", "error"):
+        print(f"{k:18s} {r.get(k)}")
+    print("recorder          ", r.get("recorder"))
+    print("machine           ", r.get("machine"))
+    if r["status"] != "ok":
+        print(f"FAIL: see {out / 'raw'} (train.log of the trial)")
+        return 1
+    return 0
+
+
+def start(arm: str, seed: int, hours: float) -> int:
+    """Supervisor: one run at a time; restarts the run after a crash (it resumes from the last finished trial)."""
+    import psutil
+    from moon_tune.settings import DATA_DIR
+    run = DATA_DIR / "runs" / arm / f"seed_{seed}"
+    run.mkdir(parents=True, exist_ok=True)
+    for pidfile in (DATA_DIR / "runs").glob("*/seed_*/supervisor.pid"):
+        try:
+            pid = int(pidfile.read_text())
+        except ValueError:
+            continue
+        if pid != os.getpid() and psutil.pid_exists(pid):
+            print(f"ERROR: a run is already active: {pidfile.parent} (pid {pid}). One run at a time.")
+            return 1
+    if arm != "cma_es" and check_llm() != 0:
+        print("ERROR: LLM check failed (see above)")
+        return 1
+    (run / "STOP").unlink(missing_ok=True)
+    (run / "supervisor.pid").write_text(str(os.getpid()))
+    log = run / "supervisor.out"
+    try:
+        while True:
+            code = subprocess.call(_cli("run", "--arm", arm, "--seed", str(seed), "--hours", str(hours)))
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            if (run / "DONE").exists():
+                msg = f"{stamp} finished"
+            elif (run / "STOP").exists():
+                msg = f"{stamp} stopped by STOP file"
+            else:
+                msg = f"{stamp} exited with code {code}; restarting in 60 s"
+            print(msg)
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(msg + "\n")
+            if "restarting" not in msg:
+                return 0
+            time.sleep(60)
+    finally:
+        (run / "supervisor.pid").unlink(missing_ok=True)
 
 
 def check_llm() -> int:

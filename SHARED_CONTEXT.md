@@ -50,10 +50,12 @@ If `git status` shows local changes, do not discard them to switch branches: rep
 
 | | NanoChat PC | vLLM PC |
 |---|---|---|
-| OS | Windows 11, everything runs inside WSL2 Ubuntu | Linux |
+| OS | native Windows (no WSL); VS Code with the Claude extension | Linux |
 | GPU | 32 GB, used only by training | RTX PRO 5000 Blackwell 48 GB; other users keep ~24 GB busy |
 | Runs | `moon-tune` orchestrator, CMA-ES, agents, tools, sandbox, `train.py`, all data | `moon-tune/scripts/serve_llm.sh` (vLLM 0.34.0) |
-| Repo path | `~/auto_research` (clone), work in `~/auto_research/moon-tune` | `/home/moon/auto_research` |
+| Repo path | `$HOME\auto_research` (clone), work in `moon-tune\` | `/home/moon/auto_research` |
+| Python in a venv | `.venv\Scripts\python.exe` | `.venv/bin/python` |
+| Agents' `run_python` sandbox | plain subprocess, 60 s timeout | not used for runs |
 
 ## 3. How the two PCs talk
 
@@ -62,13 +64,15 @@ vLLM PC:
 
 * URL `http://100.66.184.116:8000/v1/chat/completions` (Tailscale address; both PCs must be on the same tailnet)
 * header `Authorization: Bearer <server key>`; the key is in each PC's git-ignored `moon-tune/.env`
-  (`VLLM_API_KEY` on the NanoChat PC, `LLM_SERVER_API_KEY` on the vLLM PC), passed by the user privately
+  (`VLLM_API_KEY` on the NanoChat PC, `LLM_SERVER_API_KEY` on the vLLM PC). **The repo is public**, so the key
+  never goes through git: the vLLM PC sends it by Taildrop (`tailscale file cp`), or the user pastes it
 * model name `qwen3.8-27b-int4` (= `RedHatAI/Qwen3.8-27B-INT4`, a 4-bit Qwen3.8-27B), up to 49,152 tokens per
   request, thinking on
 * the request carries the conversation (system prompt, trial brief, previous tool results) and the tool
   definitions; the answer is a tool call or a final submission. **Tools and data stay on the NanoChat PC**;
   only text crosses the network.
-* Check: `cd moon-tune && .venv/bin/python -m moon_tune.cli check-llm` (endpoint, model, tool calling).
+* Check: `python -m moon_tune.cli check-llm` in `moon-tune/` with the venv's Python (endpoint, model, tool calling).
+* Run commands are the same on both OSes: `python -m moon_tune.cli smoke | preflight | start --arm ... | status ...`.
 * Measured (2026-12-25, test on the vLLM PC): ~7-8 min and ~260k prompt tokens of agent work per agent trial.
 * The server is started only when Arms C/D need it (it holds ~22 GB of a shared GPU).
 
@@ -84,7 +88,7 @@ inbox". Rules in `CLAUDE.md`.
 * `moon-tune/nanochat/train.py` and `dynrec.py` are frozen once the first comparison run starts.
 * One run at a time on the NanoChat GPU; nothing else heavy on that GPU during a run.
 * Keep the vLLM server's model and settings identical for Arms C and D.
-* `.venv/bin/python -m pytest -q` in `moon-tune/` must pass before any run.
+* `python -m pytest -q` in `moon-tune/` (venv Python) must pass before any run.
 
 ## 5. Status
 

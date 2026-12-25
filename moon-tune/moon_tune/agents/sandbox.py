@@ -6,8 +6,8 @@ Isolation (bubblewrap, when available):
   - its own process namespace, killed with the parent;
   - 60 s wall-clock timeout, memory and CPU-time limits, 4 threads (PC-1 is shared);
   - output is truncated before it goes back to the agent.
-Without bubblewrap it falls back to a plain subprocess with the same limits (no read-only / no-network
-guarantee) and says so in the result. This guards against accidents (loops, huge outputs, stray
+Without bubblewrap (always on Windows) it falls back to a plain subprocess with the timeout and output cap
+(memory/CPU limits only on Linux; no read-only / no-network guarantee) and says so in the result. This guards against accidents (loops, huge outputs, stray
 writes), which is what matters here: the code comes from our own model and reads our own data.
 
 Every call (code, output, duration) is logged by the agent session, so analyses can be re-run later.
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-import resource
 import shutil
 import subprocess
 import sys
@@ -30,6 +29,10 @@ CHILD = Path(__file__).with_name("sandbox_child.py")
 
 
 def _limits(mem_gb: float, cpu_s: int):
+    if os.name == "nt":                  # Windows: no rlimits; the wall-clock timeout still applies
+        return None
+    import resource
+
     def apply():
         resource.setrlimit(resource.RLIMIT_AS, (int(mem_gb * 2**30),) * 2)
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s))
@@ -44,12 +47,12 @@ def run_python(code: str, run_dir: Path, reference_runs: dict[str, str] | None =
     try:
         code_path = work / "agent_code.py"
         refs_path = work / "refs.json"
-        code_path.write_text(code)
+        code_path.write_text(code, encoding="utf-8")
         refs_path.write_text(json.dumps({k: str(v) for k, v in (reference_runs or {}).items()}))
         py = sys.executable
         inner = [py, "-I", str(CHILD), str(REPO), str(Path(run_dir).resolve()), str(refs_path), str(code_path)]
         bwrap = shutil.which("bwrap")
-        if bwrap:
+        if bwrap and os.name != "nt":
             cmd = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
                    "--ro-bind", str(work), str(work)]
             for d in {str(Path(run_dir).resolve()), *[str(Path(v).resolve()) for v in (reference_runs or {}).values()]}:
@@ -58,13 +61,20 @@ def run_python(code: str, run_dir: Path, reference_runs: dict[str, str] | None =
                    "--chdir", "/tmp", *inner]
             isolation = "bwrap (read-only filesystem, no network)"
         else:
-            cmd, isolation = inner, "subprocess only (bubblewrap not found: no read-only/no-network guarantee)"
+            why = "Windows" if os.name == "nt" else "bubblewrap not found"
+            cmd, isolation = inner, f"subprocess only ({why}: no read-only/no-network guarantee; timeout applies)"
         env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "OMP_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "4",
-               "MKL_NUM_THREADS": "4", "MPLBACKEND": "Agg", "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
+               "MKL_NUM_THREADS": "4", "MPLBACKEND": "Agg", "PYTHONHASHSEED": "0", "LANG": "C.UTF-8",
+               "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        if os.name == "nt":              # Python on Windows does not start without these
+            env.update({k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC")
+                        if k in os.environ})
+            env.update({"HOME": str(work), "TEMP": str(work), "TMP": str(work), "USERPROFILE": str(work)})
         t0 = time.time()
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, env=env,
-                                  cwd=str(work), preexec_fn=_limits(mem_gb, timeout_s * 2))
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout_s, env=env, cwd=str(work),
+                                  preexec_fn=_limits(mem_gb, timeout_s * 2))
             out, err, code_ = proc.stdout, proc.stderr, proc.returncode
             timed_out = False
         except subprocess.TimeoutExpired as e:

@@ -13,6 +13,7 @@ dependencies = [
     "numpy",
     "scipy",
     "scikit-learn",
+    "psutil",
 ]
 
 [project.optional-dependencies]

@@ -74,6 +74,15 @@ shown to the agents comes from nvidia-smi when `MOON_TUNE_GPU` is empty.
 read the base project. Moon-Tune stays self-contained (own venvs, `.gitignore`, `.env`, CLAUDE.md, this file)
 so it can later move to its own repo. The parent's `TWO_PC_SETUP.md` and `two_pc/` are for the old backends.
 
+**M15 (2026-12-25). The NanoChat PC runs native Windows, not WSL2** (user's choice: VS Code + Claude extension are
+there). Ported: venv paths (`Scripts\python.exe`), UTF-8 mode (the CLI re-runs itself with `-X utf8`; trainer and
+sandbox children get `PYTHONUTF8=1`), machine load via `psutil`, the sandbox without bubblewrap/rlimits on Windows
+(plain subprocess, 60 s timeout, output cap), `triton-windows` 3.5 for `torch.compile` (win32 only), and the bash
+launchers replaced by CLI commands for every OS: `smoke` (20 s GPU test), `preflight`, `start` (restart loop).
+*Untested on Windows until the NanoChat PC's T3:* torch.compile/flex_attention with triton-windows; it may need
+MSVC Build Tools. The weaker Windows sandbox is acceptable: the code comes from our own model and reads our own
+data; every call is logged. The server key travels by Taildrop, never git (the repo is public).
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two

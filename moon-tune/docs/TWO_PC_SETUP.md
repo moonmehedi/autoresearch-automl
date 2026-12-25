@@ -1,9 +1,9 @@
-# Two-PC setup: training on the Windows PC, the LLM on the Linux PC
+# Two-PC setup: training on the NanoChat PC (Windows), the LLM on the vLLM PC (Linux)
 
 ```
- NANOCHAT PC  (Windows 11 + WSL2 Ubuntu, 32 GB GPU)              vLLM PC  (Linux, RTX PRO 5000 48 GB)
+ NANOCHAT PC  (native Windows, 32 GB GPU)                         vLLM PC  (Linux, RTX PRO 5000 48 GB)
 ┌───────────────────────────────────────────────┐            ┌───────────────────────────────────┐
-│ moon_tune.cli run  (inside WSL2)              │            │ vLLM (scripts/serve_llm.sh)       │
+│ moon_tune.cli run  (PowerShell, native)       │            │ vLLM (scripts/serve_llm.sh)       │
 │  ├─ CMA-ES                                    │  HTTP+key  │  RedHatAI/Qwen3.8-27B-INT4        │
 │  ├─ Analyst + Strategist agents ──────────────┼──────────► │  served as "qwen3.8-27b-int4"     │
 │  │   (tools + sandbox run here, on the data)  │ ◄──────────┼  OpenAI-compatible API, port 8000 │
@@ -21,76 +21,29 @@
 
 ---
 
-## Part 1. NanoChat PC (Windows): manual steps, once
+## Part 1. NanoChat PC (native Windows)
 
-These need a person at the Windows PC (admin rights). About 30 minutes plus downloads.
+Needed on the PC (the user installs these): NVIDIA driver, Git for Windows, VS Code with the Claude extension,
+Tailscale signed in to the same tailnet as the vLLM PC, and ~200 GB free disk to start (~500 GB for all three
+arms, mostly weight checkpoints). The PC must not sleep or restart during a run (power settings, pause Windows
+Update). No WSL, no Ubuntu.
 
-**1.1 NVIDIA driver.** Install the latest NVIDIA driver for Windows. Do **not** install a driver inside
-WSL. Check in PowerShell: `nvidia-smi` shows the GPU.
-
-**1.2 WSL2 with Ubuntu.** In PowerShell **as administrator**:
+Everything else (uv, both Python environments, torch + triton-windows, data, tests, the 20 s NanoChat test,
+the preflight) is done by the NanoChat PC's Claude, step by step, from tasks T1-T5 in
+`../../COMMUNICATE_NANOCHAT_PC.md` (repo root). In short, in PowerShell:
 
 ```powershell
-wsl --install -d Ubuntu-24.04
+git clone -b prompt-engineering https://github.com/moonmehedi/autoresearch-automl.git $HOME\auto_research
+cd $HOME\auto_research\moon-tune
+setx PYTHONUTF8 1; $env:PYTHONUTF8 = "1"
+uv venv --python 3.12 .venv; uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+cd nanochat; uv sync --python 3.12; .venv\Scripts\python.exe prepare.py --num-shards 10; cd ..
+Copy-Item .env.example .env            # then VLLM_API_KEY=<key> (sent privately, never via git: the repo is public)
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m moon_tune.cli smoke       # 20 s of NanoChat training on the GPU
 ```
 
-Restart Windows when asked. Open "Ubuntu" from the Start menu and create a Linux user name and password.
-Then, in PowerShell: `wsl --update`.
-
-**1.3 WSL settings.** Create the file `C:\Users\<you>\.wslconfig` with:
-
-```ini
-[wsl2]
-# WSL gets half the RAM by default; the data loader needs more. Use about 3/4 of the PC's RAM.
-memory=48GB
-swap=16GB
-# Never shut the Linux VM down while idle (it would kill a running experiment).
-vmIdleTimeout=-1
-# Windows 11 22H2 or newer: WSL shares Windows' network, so it sees Tailscale directly.
-networkingMode=mirrored
-```
-
-Adjust `memory` to the PC (e.g. 48GB on a 64 GB PC). Then in PowerShell: `wsl --shutdown`, and open Ubuntu again.
-
-**1.4 Tailscale.** Install Tailscale for Windows (tailscale.com/download), sign in to the **same tailnet
-as the vLLM PC**. Check in Ubuntu:
-
-```bash
-ping -c 2 100.66.184.116
-```
-
-If that fails with `networkingMode=mirrored`, install Tailscale inside Ubuntu too:
-`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`.
-
-**1.5 Keep the PC awake and stop forced restarts during runs.** A run takes ~12 h per arm (~1.5 days for
-A, C and D).
-* Settings > System > Power: Screen and sleep "Never" when plugged in.
-* Settings > Windows Update: "Pause updates" for 2-3 weeks. A Windows restart kills a run; it resumes
-  from the last finished trial once started again, but no one restarts it automatically.
-
-**1.6 Get the code** (in Ubuntu, in the Linux home folder, **not** under `/mnt/c`):
-
-```bash
-sudo apt update && sudo apt install -y gh git
-gh auth login                      # GitHub.com, HTTPS, log in with the browser
-gh repo clone moonmehedi/autoresearch-automl ~/auto_research -- -b prompt-engineering
-cd ~/auto_research/moon-tune       # run everything from here
-```
-
-**1.7 Setup script** (installs everything else, downloads ~1 GB of data, runs the tests and a 20 s GPU
-training check):
-
-```bash
-bash scripts/setup_trainer.sh
-```
-
-**1.8 The LLM key.** Put the vLLM PC's key into `~/auto_research/moon-tune/.env` (line `VLLM_API_KEY=`). Get it from the
-vLLM PC's user by a private message (it is `LLM_SERVER_API_KEY` in the vLLM PC's `.env`). **Never put it in
-git, SHARED_CONTEXT.md or any other tracked file.**
-
-**1.9 Optional: Claude Code on the NanoChat PC** (in Ubuntu), so a Claude session there can run and
-watch the experiment: install it from the Claude Code docs, start it in `~/auto_research` (the repo root). It reads
-`CLAUDE.md` and `SHARED_CONTEXT.md` first, which tell it what to do.
+On Linux (or WSL) instead: `bash scripts/setup_trainer.sh` does the same.
 
 ---
 
@@ -112,23 +65,25 @@ tmux new -s llm 'bash scripts/serve_llm.sh'     # leave tmux: Ctrl+b then d;  ba
 
 ---
 
-## Part 3. Running (on the NanoChat PC, in Ubuntu)
+## Part 3. Running (on the NanoChat PC)
 
-```bash
-cd ~/auto_research/moon-tune
-bash scripts/preflight_trial.sh                # once: one recorded 300 s trial; check the numbers
-bash scripts/start_run.sh cma_es 0 10          # Arm A (no LLM needed), ~12 h
-.venv/bin/python -m moon_tune.cli status data/runs/cma_es/seed_0
-.venv/bin/python -m moon_tune.cli feasibility data/runs/cma_es/seed_0     # after A: Stage 2, offline
+Same commands on Windows and Linux; `python` = the venv's interpreter (`.venv\Scripts\python.exe` on Windows,
+`.venv/bin/python` on Linux), run from `moon-tune/`:
 
-.venv/bin/python -m moon_tune.cli check-llm    # vLLM PC reachable? model there? tool calls work?
-bash scripts/start_run.sh agent_fixed 0 10     # Arm C
-bash scripts/start_run.sh agent_decide 0 10    # Arm D
+```
+python -m moon_tune.cli preflight                       # once: one recorded 300 s trial; check the numbers
+python -m moon_tune.cli start --arm cma_es --seed 0 --hours 10        # Arm A (no LLM needed), ~12 h
+python -m moon_tune.cli status data/runs/cma_es/seed_0
+python -m moon_tune.cli feasibility data/runs/cma_es/seed_0           # after A: Stage 2, offline
+python -m moon_tune.cli check-llm                       # vLLM PC reachable? model there? tool calls work?
+python -m moon_tune.cli start --arm agent_fixed --seed 0 --hours 10   # Arm C
+python -m moon_tune.cli start --arm agent_decide --seed 0 --hours 10  # Arm D
 ```
 
-One run at a time (the start script refuses a second). Stop with `touch data/runs/<arm>/seed_0/STOP`;
-start the same command again to resume. If the vLLM PC is unreachable during C or D, the agents' requests
-retry with back-off; a trial whose Strategist fails is trained with CMA-ES's config and marked
+`start` runs in the foreground (keep the terminal open) and restarts the run after a crash; it refuses to
+start while another run is active. Stop cleanly by creating the file `data/runs/<arm>/seed_0/STOP` (the current
+trial finishes first); the same `start` command resumes. If the vLLM PC is unreachable during C or D, requests
+are retried with back-off; a trial whose Strategist fails is trained with CMA-ES's config and marked
 `cma_fallback` in `trials.jsonl`, so check how many there are before comparing the arms.
 
 ---
