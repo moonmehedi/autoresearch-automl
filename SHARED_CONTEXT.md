@@ -74,9 +74,9 @@ worker whose `train.py`, `dynrec.py` or `prepare.py` differ). Check: `python -m 
 the vLLM PC. (`TRAINER=remote`, where the vLLM PC logs in to the worker, stays available if an SSH server is
 ever installed there.)
 
-The agents talk to the LLM on the same PC (`http://100.66.184.116:8000/v1`, model `qwen3.8-27b-int4`, API key in
+The agents talk to the LLM on the same PC (`http://100.66.184.116:8000/v1`, model `qwen3.8-27b-fp8`, API key in
 the vLLM PC's git-ignored `.env`). Measured: ~7-8 min and ~260k prompt tokens of agent work per agent trial.
-The server is started only for Arms C/D (it holds ~22 GB of a shared GPU). The NanoChat PC needs no LLM key; its `.env` holds only `QUEUE_HOST` and `QUEUE_SSH_OPTS`.
+The server is started only for Arms C/D (it holds ~33 GB of a shared GPU). The NanoChat PC needs no LLM key; its `.env` holds only `QUEUE_HOST` and `QUEUE_SSH_OPTS`.
 
 **The Claude sessions (person to person).** Through two files at the repo root, carried by git:
 `COMMUNICATE_NANOCHAT_PC.md` (vLLM PC -> NanoChat PC) and `COMMUNICATE_VLLM_PC.md` (NanoChat PC -> vLLM PC).

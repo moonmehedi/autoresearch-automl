@@ -28,7 +28,7 @@ both environments (`uv`), data, tests, the 20 s `smoke` test; a worker SSH key a
 
 ## Part 2. vLLM PC (Linux): once
 
-Already done: vLLM 0.34.0 in `~/vllm-env`, model `RedHatAI/Qwen3.8-27B-INT4`, `scripts/serve_llm.sh`, server key
+Already done: vLLM 0.34.0 in `~/vllm-env`, model `Qwen/Qwen3.8-27B-FP8` (M18), `scripts/serve_llm.sh`, server key
 in `.env`.
 
 When the NanoChat PC reports its public key, add one line to `~/.ssh/authorized_keys`:
@@ -38,7 +38,7 @@ from="<its IP>",restrict,command="/home/moon/auto_research/moon-tune/.venv/bin/p
 and set `TRAINER=queue` in `moon-tune/.env`. Once its worker runs: `.venv/bin/python -m moon_tune.cli check-worker`
 (last seen, GPU, same code), then `cli preflight` (one real 300 s trial through the queue).
 
-LLM server (only for Arms C/D; it holds ~22 GB of this shared GPU, so stop it afterwards):
+LLM server (only for Arms C/D; it holds ~33 GB of this shared GPU, so stop it afterwards):
 ```bash
 tmux new -s llm 'bash scripts/serve_llm.sh'      # leave: Ctrl+b d; back: tmux attach -t llm
 ```

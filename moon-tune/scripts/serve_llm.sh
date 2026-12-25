@@ -16,12 +16,12 @@ get() { # value of KEY from .env, else the default
     local v; v="$(grep -E "^$1=" "$REPO/.env" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//')"
     echo "${v:-$2}"
 }
-MODEL="$(get LLM_SERVER_MODEL RedHatAI/Qwen3.8-27B-INT4)"
-NAME="$(get LLM_SERVER_NAME qwen3.8-27b-int4)"
+MODEL="$(get LLM_SERVER_MODEL Qwen/Qwen3.8-27B-FP8)"
+NAME="$(get LLM_SERVER_NAME qwen3.8-27b-fp8)"
 HOST="$(get LLM_SERVER_HOST "$(tailscale ip -4 2>/dev/null | head -1)")"
 PORT="$(get LLM_SERVER_PORT 8000)"
 KEY="$(get LLM_SERVER_API_KEY "")"
-UTIL="$(get LLM_SERVER_GPU_UTIL 0.46)"
+UTIL="$(get LLM_SERVER_GPU_UTIL 0.70)"
 MAXLEN="$(get LLM_SERVER_MAX_LEN 49152)"
 VENV="$(get LLM_SERVER_VENV "$HOME/vllm-env")"
 

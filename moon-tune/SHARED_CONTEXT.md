@@ -108,6 +108,13 @@ is kept only if its config matches. An off worker makes the run wait; it does no
 (`tests/test_jobqueue.py`) and over real SSH to this PC with a throwaway restricted key (round trip OK; a shell
 command and port forwarding were refused). Push mode (M16) stays for a worker with an SSH server.
 
+**M18 (2026-12-26). LLM for Arms C and D: `Qwen/Qwen3.8-27B-FP8`** (replaces INT4 of M12; same model, less lost to
+compression; the user's choice). Served as `qwen3.8-27b-fp8` with `LLM_SERVER_GPU_UTIL=0.70`, max length 49152,
+bf16 KV cache (FLASH_ATTN cannot read FP8 caches here). Tested 2026-12-26: weights 27.55 GiB, KV cache 5.1 GiB =
+59,837 tokens, ~33 GiB in all; `check-llm` 3/3 OK (tool call 2.6 s). A 128k context or a 40 GB reservation does
+not fit: other users' desktops and programs hold ~13 GB of this GPU, and pausing them would not free memory.
+The live agent test of 2026-12-25 used INT4; C and D both use FP8. Server stopped after the test.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two
@@ -128,7 +135,7 @@ command and port forwarding were refused). Push mode (M16) stays for a worker wi
 * 2026-12-25: repo re-rooted (M14). The NanoChat PC clones the repo into `~/auto_research`, branch
   `prompt-engineering`, and works in `moon-tune/`.
 * vLLM PC: model downloaded, `scripts/serve_llm.sh` written; server settings and a new API key in `.env`.
-  Tested 2026-12-25: server starts (model 16.7 GiB + 53k-token cache, ~22 GB of the GPU), `check-llm` 3/3 OK
+  (Superseded by M18: FP8.) Tested 2026-12-25: server starts (model 16.7 GiB + 53k-token cache, ~22 GB of the GPU), `check-llm` 3/3 OK
   over Tailscale. FlashInfer needs nvcc (missing), so the server uses FLASH_ATTN with a bf16 cache.
   Server stopped afterwards so it does not hold the shared GPU; start it again before Arm C.
 * Live agent test (real LLM, fake trainer, Arm D, warm-up 3, 2 agent trials): both agents worked, used
