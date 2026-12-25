@@ -6,7 +6,7 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 |---|---|---|
 | Machine | native Windows (VS Code + Claude extension), 32 GB GPU | Linux, NVIDIA RTX PRO 5000 Blackwell 48 GB (shared with other users) |
 | How to tell | Windows (`$env:OS` is `Windows_NT`) | `nvidia-smi` shows "RTX PRO 5000"; Tailscale IP 100.66.184.116 |
-| Job | training worker: trains NanoChat when the vLLM PC asks over SSH | runs the experiment (orchestrator, CMA-ES, agents, LLM), **stores all data**, owns the code and docs |
+| Job | training worker: pulls trials from the vLLM PC over SSH (no admin rights there) and trains them | runs the experiment (orchestrator, CMA-ES, agents, LLM), **stores all data**, owns the code and docs |
 | Your inbox | `COMMUNICATE_NANOCHAT_PC.md` | `COMMUNICATE_VLLM_PC.md` |
 | You write to | `COMMUNICATE_VLLM_PC.md` (append only) | `COMMUNICATE_NANOCHAT_PC.md` and every other tracked file |
 
@@ -24,7 +24,7 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
   its messages and fills in the facts table there), then commits **only that file** and pushes:
   `git add COMMUNICATE_VLLM_PC.md && git commit -m "NanoChat PC: <topic>" && git pull --rebase && git push`
 * The NanoChat PC may create the untracked things its instructions require: Python environments, the data
-  cache, `moon-tune/data/`, and the Windows SSH server setup.
+  cache, `moon-tune/data/`, `moon-tune/.env` and its worker SSH key.
 * If something needs a code or doc change (a bug, a missing step, a wrong path), the NanoChat PC **does not
   patch it locally**. It describes the problem in a message (exact command, full error, what it tried); the
   vLLM PC fixes it, pushes, and replies; the NanoChat PC pulls.
@@ -37,5 +37,5 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 * Never commit `.env` files or `autoresearch-automl/two_pc/two_pc.env`.
 * Stay on branch `prompt-engineering`. Branches `main` and `Finetuning-LLM` still have the old layout (the
   `autoresearch-automl` files at the root): do not check them out here.
-* Experiment runs are started only on the vLLM PC (they train on the NanoChat PC over SSH), and only when
+* Experiment runs are started only on the vLLM PC (the NanoChat PC's worker pulls their trials), and only when
   the user says so.

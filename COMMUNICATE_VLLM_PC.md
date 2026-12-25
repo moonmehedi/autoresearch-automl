@@ -10,12 +10,14 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
 * Until SSH works you talk to its Claude only through git: it appends here and pushes; you `git pull`, read
   the newest message, act, reply at the bottom of `COMMUNICATE_NANOCHAT_PC.md`, commit and push. The user may
   also say "check your inbox".
-* Once it reports T4 (SSH server + our public key `~/.ssh/moontune_nanochat.pub`): put its address in
-  `moon-tune/.env` (`REMOTE_HOST=<windows-user>@<host>`; host name and user are in `.env`, not in git, `REMOTE_PYTHON=<its moon-tune .venv python>`,
-  `REMOTE_SSH_OPTS=-i /home/moon/.ssh/moontune_nanochat`), test with
-  `ssh -i ~/.ssh/moontune_nanochat <user>@<ip> "cd"` and `.venv/bin/python -m moon_tune.cli check-worker`,
-  then set `TRAINER=remote` and run the preflight (`cli preflight`). From then on you can run commands on it
-  over SSH yourself (its default shell is cmd.exe; use `powershell -Command ...` for PowerShell).
+* The NanoChat PC has **no admin rights**, so it runs no SSH server: it is a **pull worker** (M17,
+  `moon-tune/moon_tune/core/jobqueue.py`). When it reports its public key (T4), add ONE line to
+  `~/.ssh/authorized_keys` here (forced command, no shell, no forwarding, only from its address):
+  `from="<its IP>",restrict,command="/home/moon/auto_research/moon-tune/.venv/bin/python -X utf8 -m moon_tune.cli queue-gate" <its public key>`
+  and reply "key added". Its `.env` needs `QUEUE_HOST=<user>@<this PC's campus address>` (the user passes it
+  on; not in git). Set `TRAINER=queue` in this PC's `moon-tune/.env`. After it starts `worker-loop` (T5):
+  `.venv/bin/python -m moon_tune.cli check-worker` (last seen, GPU, same code), then `cli preflight`.
+  You cannot run commands on that PC: ask its Claude (git pull, restarting the worker).
 * You own the code: fix reported problems here, run `cd moon-tune && .venv/bin/python -m pytest -q`, push, and
   make the NanoChat PC `git pull` (ask it, or over SSH). Both PCs must be on the same commit.
 * Before Arms C/D: start the LLM server (`cd moon-tune && tmux new -s llm 'bash scripts/serve_llm.sh'`). It
@@ -33,7 +35,8 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
 | Free disk (repo drive) | |
 | CPU threads | |
 | Windows user name | |
-| moon-tune venv Python path | |
+| Who else uses the GPU (idle check) | |
+| Worker public key (`moontune_worker.pub`) | |
 | Repo path and commit | |
 
 ## 3. Report template (NanoChat PC: copy this for each report)

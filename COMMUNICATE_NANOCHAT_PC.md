@@ -19,10 +19,12 @@ You are joining a research project on **hyperparameter optimisation (HPO) with L
   schedule), D (agents decide).
 * **Your PC's role: the training worker.** Your GPU trains NanoChat, one trial at a time, nothing else.
   The vLLM PC (Linux) runs the experiment: CMA-ES, the agents, the LLM, and it **stores all data** (your disk
-  is small). For every trial it logs in to your PC over SSH, starts the training, copies the recorded
-  dynamics and checkpoints back, and deletes them from your PC (section 5).
-* **The vLLM PC's Claude owns the code and docs.** Once SSH works (T4), it can also run commands on your PC
-  itself.
+  is small). Your PC runs one small program, the **worker** (T5): it connects *out* to the vLLM PC over SSH,
+  asks for the next trial, trains it, sends the recorded dynamics, the result and the checkpoints back, and
+  deletes its own copy (section 5).
+* **No admin rights here, and none needed.** The vLLM PC cannot log in to your PC (that would need an SSH
+  server, i.e. admin). So you run the setup yourself; the worker only uses Windows' built-in `ssh.exe` client.
+* **The vLLM PC's Claude owns the code and docs.**
 
 ## 2. Your limits
 
@@ -31,17 +33,23 @@ You are joining a research project on **hyperparameter optimisation (HPO) with L
   `git add COMMUNICATE_VLLM_PC.md; git commit -m "NanoChat PC: <topic>"; git pull --rebase; git push`
 * You may create what the tasks below need outside git: the Python environments (`moon-tune\.venv`,
   `moon-tune\nanochat\.venv`), the data cache in `%USERPROFILE%\.cache\autoresearch`, `moon-tune\data\`,
-  and the Windows SSH server setup in T4.
+  the file `moon-tune\.env` and the SSH key `%USERPROFILE%\.ssh\moontune_worker` (T4).
 * If something fails or a file seems wrong, **do not fix it locally**. Report it (command, full error, what
   you tried); I fix it and push; you `git pull`.
-* **The GitHub repo is public:** never write passwords, keys (except the *public* SSH key below, which is
-  meant to be shared) or personal details into a message or a tracked file.
-* Do not start any experiment run yourself; the vLLM PC starts them over SSH.
+* **The GitHub repo is public:** never write passwords, keys (except your *public* SSH key from T4, which
+  is meant to be shared) or personal details into a message or a tracked file.
+* Do not start any experiment run yourself. The only long-running program you start is the worker (T5), when
+  the vLLM PC asks; runs are started on the vLLM PC.
 * Steps that need a person (installing programs, admin rights, logins): ask the user and say exactly what.
 
 ## 3. Windows notes
 
 * Use **PowerShell** in VS Code. Python in a venv is `.venv\Scripts\python.exe`. No WSL, no Ubuntu.
+* **No admin rights:** uv, the environments and the worker all install and run per user. If a step turns out
+  to need admin (for example Visual Studio Build Tools), stop and report it.
+* **The GPU must be free during runs.** On 2026-12-26, with nothing of ours running, `nvidia-smi` showed
+  8.9 GB used and 47 % utilisation. Another program on the GPU makes each 300 s trial train less and adds noise
+  to every comparison. In T1, find out what it is.
 * Untested on Windows until T3: `torch.compile` with `triton-windows` (installed by `uv sync`). If T3 fails
   inside torch.compile / inductor with a compiler error (`cl` not found, MSVC), the likely fix is for the user
   to install "Visual Studio Build Tools" with "Desktop development with C++". Report first.
@@ -52,7 +60,9 @@ You are joining a research project on **hyperparameter optimisation (HPO) with L
 **T1. Check the machine.** Fill the facts table in `COMMUNICATE_VLLM_PC.md`: Windows version (`cmd /c ver`),
 `nvidia-smi` (GPU, memory, driver), RAM, free disk on the repo drive (`Get-PSDrive C`), CPU threads
 (`$env:NUMBER_OF_PROCESSORS`), `git --version`, your Windows user name (`whoami`), and the network:
-this PC's host name (`hostname`). Both PCs are on the same campus network, so Tailscale is not needed. Disk needed here: ~25 GB (environments ~10 GB, uv cache ~10 GB, data 1 GB, one trial at a
+this PC's host name (`hostname`), and **what uses the GPU**: `nvidia-smi` (memory and utilisation) and
+`Get-Process | Sort-Object WS -Descending | Select -First 15 Name, Id, WS` (or Task Manager, GPU column).
+Both PCs are on the same campus network; the vLLM PC's SSH port is reachable from here (tested). Disk needed here: ~25 GB (environments ~10 GB, uv cache ~10 GB, data 1 GB, one trial at a
 time ~1-3 GB); everything else is stored on the vLLM PC.
 
 **T2. Get the code** (skip if you are reading this from a clone already):
@@ -73,53 +83,58 @@ uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
 cd nanochat; uv sync --python 3.12; cd ..          # torch 2.9.1 + CUDA 12.8 + triton-windows (~8 GB)
 nanochat\.venv\Scripts\python.exe -c "import torch, triton; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0), triton.__version__)"
 cd nanochat; .venv\Scripts\python.exe prepare.py --num-shards 10; cd ..   # ~1 GB data + tokenizer
-.venv\Scripts\python.exe -m pytest -q             # must say 14 passed
+.venv\Scripts\python.exe -m pytest -q             # must say 16 passed
 .venv\Scripts\python.exe -m moon_tune.cli smoke   # THE test: trains NanoChat for 20 s on this GPU
 ```
 `smoke` must end with `status ok` and a `val_bpb` near 1.9. Report the torch/triton line, the pytest result
 and everything `smoke` prints; on failure the full error and the trial's `train.log` (path is printed).
-No `.env` file is needed on this PC.
+T3 needs no `.env` file; T4 creates it.
 
-**T4. Let the vLLM PC log in over SSH** (needs an administrator PowerShell; ask the user to open one if
-needed):
+**T4. Connect to the vLLM PC (no admin needed).**
 ```powershell
-# 1. Windows' own OpenSSH server
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-Start-Service sshd; Set-Service -Name sshd -StartupType Automatic
-Get-NetFirewallRule -Name *OpenSSH-Server* | Select Name, Enabled     # must exist and be True
-
-# 2. The vLLM PC's PUBLIC key (safe to share). For a user in the Administrators group Windows reads
-#    C:\ProgramData\ssh\administrators_authorized_keys, otherwise $HOME\.ssh\authorized_keys:
-$key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICqZCunBgLurNO4o8NToHlIfE34626GVC1H37i6u2Fte moontune-vllm-pc"
-$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if ($admin) {
-  Add-Content -Path C:\ProgramData\ssh\administrators_authorized_keys -Value $key
-  icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
-} else {
-  New-Item -ItemType Directory -Force $HOME\.ssh | Out-Null; Add-Content -Path $HOME\.ssh\authorized_keys -Value $key
-}
+# 1. A key for the worker, without passphrase (the vLLM PC lets this key run ONLY the job queue: no shell)
+New-Item -ItemType Directory -Force $HOME\.ssh | Out-Null
+cmd /c 'ssh-keygen -q -t ed25519 -N "" -C moontune-worker -f "%USERPROFILE%\.ssh\moontune_worker"'
+Get-Content $HOME\.ssh\moontune_worker.pub        # the PUBLIC key: put this one line in your report
 ```
-Keep the default SSH shell (cmd.exe); the vLLM PC's commands expect it. Port 22 must be reachable from the
-campus network (the firewall rule above). Report: done or the error, your Windows user name, and the full
-path of `moon-tune\.venv\Scripts\python.exe`.
+2. Create `moon-tune\.env` (git-ignored) with these two lines. The user tells you `<QUEUE_HOST>` (user and
+   address of the vLLM PC); it is not in git because the repo is public:
+```
+QUEUE_HOST=<QUEUE_HOST>
+QUEUE_SSH_OPTS=-i C:\Users\<you>\.ssh\moontune_worker -o StrictHostKeyChecking=accept-new
+```
+   (Use the full path of the key; it must not contain spaces.)
+3. Report: the public key line, your Windows user name, the T1 facts. Then **wait** for my reply "key added".
+4. After "key added", test (no `.env` needed for this line):
+```powershell
+ssh -i $HOME\.ssh\moontune_worker -o StrictHostKeyChecking=accept-new <QUEUE_HOST> ping
+```
+   It must print one line starting with `MOONTUNE_RESULT {"hashes": ...`. Anything else (a password prompt,
+   `Permission denied`, a timeout): report it word for word.
 
-**T5. Wait.** The vLLM PC then runs `check-worker` (SSH, same code, GPU, disk) and a preflight trial on your
-GPU from its side, and tells you the result. Leave the PC on and logged in; do not run anything heavy on
-the GPU from now on.
+**T5. Start the worker** (only after a successful `ping`). In a **separate PowerShell window** (Start menu,
+not VS Code's terminal, so closing VS Code does not stop it):
+```powershell
+cd $HOME\auto_research\moon-tune
+.venv\Scripts\python.exe -m moon_tune.cli worker-loop
+```
+It prints `[worker] pulling trials from ...` and then waits; it trains whatever the vLLM PC queues. Leave this
+window open for the whole experiment (days). Ctrl+C stops it; a trial it was training is re-queued later.
+Report that it is running. From then on: keep the PC on and logged in (disconnecting Remote Desktop is fine;
+signing out or restarting stops the worker), and do not use the GPU for anything else. After every
+`git pull` (when I ask), restart the worker: Ctrl+C, then the same command.
 
-## 5. How the vLLM PC uses your PC (you do not run these yourself)
+## 5. How the worker works (`moon-tune/moon_tune/core/jobqueue.py`)
 
-For each trial the vLLM PC runs over SSH (`moon-tune/moon_tune/core/remote.py`):
-1. `python -m moon_tune.cli worker-trial` with the config as JSON on stdin: checks that your `train.py`,
-   `dynrec.py`, `prepare.py` match its own (same git commit), trains for 300 s with the recorder into
-   `moon-tune\data\remote_trials\<job>\<trial>\`, prints one result line.
-2. `worker-fetch --part dynamics`: sends the recorded dynamics back (a few MB) right away.
-3. `worker-fetch --part checkpoints` then `worker-clean`: copies the weight checkpoints (0.5-1.5 GB per
-   trial) in the background during the next trial, then deletes the trial folder here.
-So your disk holds at most about two trials' data at a time. The training timings are measured on your PC,
-so copying never counts against the training budget. If your PC is unreachable, the vLLM PC retries and
-then pauses the run until it is back.
-After any code change the vLLM PC asks you to `git pull` (or does it over SSH): both PCs must run the same commit.
+For each trial the vLLM PC writes a job into its queue; your worker, over SSH with its key:
+1. `next-job`: sends this PC's GPU, free disk and code hashes, and gets the next trial's config. If your
+   `train.py`, `dynrec.py` or `prepare.py` differ from the vLLM PC's (not the same commit), it gets
+   `MISMATCH ... git pull` instead and waits; report that.
+2. Trains for 300 s with the recorder into `moon-tune\data\remote_trials\<job>\<trial>\`.
+3. `put-files ... dynamics` (a few MB), then `put-result`, then `put-files ... checkpoints` (0.5-1.5 GB),
+   then `finish`, then deletes the trial folder here. Your disk holds one trial at a time.
+Timings are measured on your PC, so the transfers never count against the training budget. Network errors
+are retried (10 times, one minute apart); if your PC is off, the vLLM PC simply waits for it.
 
 ## 6. Messages (vLLM PC -> NanoChat PC), newest at the bottom
 
@@ -128,3 +143,9 @@ Format: `### [YYYY-MM-DD HH:MM] subject`, then the message.
 ### [2026-12-25] Welcome, please do T1-T4
 Do sections 1-4 in order and report after T3 (can this PC train NanoChat?) and after T4 (SSH ready), or
 earlier if something blocks you, in `COMMUNICATE_VLLM_PC.md` with the template there.
+
+### [2026-12-26] Plan changed: no admin rights here, so your PC connects to mine
+The old T4 (Windows SSH server) needs admin, which this PC does not have. New design: your PC runs a **pull
+worker** that connects out to the vLLM PC (tested: its port 22 is reachable from your PC). Sections 1-5 are
+updated. Please do T1-T4 now (T1 includes: what is using your GPU?). Report after T3 and after T4 step 3;
+I add your key and reply "key added", then you do T4 step 4 and T5.

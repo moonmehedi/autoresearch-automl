@@ -62,23 +62,26 @@ Both PCs must be on the same git commit: the worker refuses a trial if its `trai
 
 ## 3. How the two PCs talk
 
-**The experiment (machine to machine), over SSH on the campus network** (`moon-tune/moon_tune/core/remote.py`).
-The vLLM PC (`TRAINER=remote` in its `moon-tune/.env`) logs in to the NanoChat PC with its own SSH key and,
-per trial: starts `python -m moon_tune.cli worker-trial` (config as JSON on stdin; prints one result line),
-copies the dynamics back at once (`worker-fetch --part dynamics`, a few MB), copies the checkpoints back in the
-background during the next trial (0.5-1.5 GB) and deletes the trial folder there (`worker-clean`).
-Training timings are measured on the NanoChat PC, so copying never costs training budget. If the NanoChat PC is
-unreachable, the trial is retried and then the run pauses (it resumes from the last finished trial).
-Check: `python -m moon_tune.cli check-worker` on the vLLM PC (SSH works, same code, GPU, free disk).
+**The experiment (machine to machine): the NanoChat PC pulls trials over SSH**
+(`moon-tune/moon_tune/core/jobqueue.py`, decision M17). The NanoChat PC has no admin rights, so it runs no SSH
+server; it runs `python -m moon_tune.cli worker-loop`, which connects *out* to the vLLM PC with its own key. That
+key may run only the job queue on the vLLM PC (forced command `queue-gate`: no shell, no forwarding). Per trial
+the vLLM PC (`TRAINER=queue`) puts the config in its queue; the worker fetches it, trains, and uploads the
+dynamics (a few MB), the result, and the checkpoints (0.5-1.5 GB), then deletes its copy. Training timings are
+measured on the NanoChat PC, so transfers never cost training budget. If the worker is off, the run waits; a
+trial whose worker went silent is queued again. Both PCs must be on the same commit (the queue refuses a
+worker whose `train.py`, `dynrec.py` or `prepare.py` differ). Check: `python -m moon_tune.cli check-worker` on
+the vLLM PC. (`TRAINER=remote`, where the vLLM PC logs in to the worker, stays available if an SSH server is
+ever installed there.)
 
 The agents talk to the LLM on the same PC (`http://100.66.184.116:8000/v1`, model `qwen3.8-27b-int4`, API key in
 the vLLM PC's git-ignored `.env`). Measured: ~7-8 min and ~260k prompt tokens of agent work per agent trial.
-The server is started only for Arms C/D (it holds ~22 GB of a shared GPU). The NanoChat PC needs no key and no `.env`.
+The server is started only for Arms C/D (it holds ~22 GB of a shared GPU). The NanoChat PC needs no LLM key; its `.env` holds only `QUEUE_HOST` and `QUEUE_SSH_OPTS`.
 
 **The Claude sessions (person to person).** Through two files at the repo root, carried by git:
 `COMMUNICATE_NANOCHAT_PC.md` (vLLM PC -> NanoChat PC) and `COMMUNICATE_VLLM_PC.md` (NanoChat PC -> vLLM PC).
-Write a message, commit that file, push; the other side pulls. Once SSH works, the vLLM PC's Claude can also
-run commands on the NanoChat PC directly. Rules in `CLAUDE.md`. **The repo is public**: no secrets in it.
+Write a message, commit that file, push; the other side pulls. The vLLM PC's Claude cannot run commands on the
+NanoChat PC (no admin there, so no SSH server): it asks that PC's Claude. Rules in `CLAUDE.md`. **The repo is public**: no secrets in it.
 
 ## 4. Rules that keep the results valid
 

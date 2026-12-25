@@ -52,7 +52,10 @@ def main(argv=None) -> int:
     sub.add_parser("smoke", help="20-second GPU training test")
     sub.add_parser("preflight", help="one full recorded 300 s trial in data/preflight/")
     sub.add_parser("check-llm", help="test the LLM endpoint configured in .env")
-    sub.add_parser("check-worker", help="test the remote training worker configured in .env (TRAINER=remote)")
+    sub.add_parser("check-worker", help="test the remote training worker configured in .env (TRAINER=remote|queue)")
+    wl = sub.add_parser("worker-loop", help="NanoChat PC: pull trials from the vLLM PC and train them (TRAINER=queue)")
+    wl.add_argument("--once", action="store_true", help="train one trial, then exit")
+    sub.add_parser("queue-gate", help="vLLM PC: sshd forced command for the worker's key (not for people)")
     # Worker side, called over SSH by RemoteTrainer on the orchestrator's PC (not for people):
     sub.add_parser("worker-info")
     sub.add_parser("worker-trial")
@@ -92,6 +95,12 @@ def main(argv=None) -> int:
         return check_llm()
     if a.cmd == "check-worker":
         return check_worker()
+    if a.cmd == "worker-loop":
+        from moon_tune.core.jobqueue import worker_loop
+        return worker_loop(once=a.once)
+    if a.cmd == "queue-gate":
+        from moon_tune.core.jobqueue import gate
+        return gate(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
     if a.cmd.startswith("worker-"):
         from moon_tune.core import remote
         if a.cmd == "worker-info":
@@ -181,8 +190,24 @@ def check_worker() -> int:
     from moon_tune.core.remote import RemoteTrainer
     from moon_tune.settings import load_env
     env = load_env()
-    if env.get("TRAINER", "local").strip().lower() != "remote":
-        print("TRAINER is not 'remote' in .env: training runs on this PC")
+    mode = env.get("TRAINER", "local").strip().lower()
+    if mode == "queue":
+        from moon_tune.core.jobqueue import QueueTrainer
+        q = QueueTrainer("check")
+        info = q.info()
+        print(f"queue {q.queue}: {len(list(q.pending.glob('*.json')))} pending, "
+              f"{len(list(q.claimed.glob('*.json')))} running")
+        if not info:
+            print("FAIL: no worker has connected yet (start `python -m moon_tune.cli worker-loop` on the NanoChat PC)")
+            return 1
+        from moon_tune.core.remote import code_hashes
+        same = info.get("hashes") == code_hashes()
+        print(f"{'OK  ' if same and info['age_s'] < 300 else 'WARN'} worker {info.get('hostname')} last seen "
+              f"{info['age_s']} s ago; GPU {info.get('gpu')}, {info.get('free_disk_gb')} GB free, "
+              f"{'same' if same else 'DIFFERENT'} training code")
+        return 0 if same else 1
+    if mode != "remote":
+        print("TRAINER is not 'remote' or 'queue' in .env: training runs on this PC")
         return 0
     t = RemoteTrainer.from_env(env, "check", {}, 60)
     print(f"worker {t.host}, interpreter {t.remote_python}")

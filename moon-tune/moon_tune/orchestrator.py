@@ -73,7 +73,20 @@ class Orchestrator:
         if cfg.test_budget_s:
             extra_env["MOONTUNE_TIME_BUDGET"] = str(cfg.test_budget_s)
         job, timeout = f"{cfg.arm}_seed{cfg.seed}", 1800 if not cfg.test_budget_s else 900
-        if self.env.get("TRAINER", "local").strip().lower() == "remote":
+        mode = self.env.get("TRAINER", "local").strip().lower()
+        if mode == "queue":
+            # The NanoChat PC pulls trials over SSH (moon_tune/core/jobqueue.py); agents and all data stay here.
+            from moon_tune.core.jobqueue import QueueTrainer
+            self.trainer = QueueTrainer(job, extra_env, timeout)
+            worker = self.trainer.info()
+            if worker:
+                logger.info("pull worker %s: %s, last seen %s s ago", worker.get("hostname"), worker.get("gpu"),
+                            worker.get("age_s"))
+            else:
+                logger.warning("no pull worker has connected yet: the first trial waits until one does")
+            if not self.env.get("MOON_TUNE_GPU"):
+                self.env["MOON_TUNE_GPU"] = worker.get("gpu") or "unknown GPU"   # the agents see the WORKER's GPU
+        elif mode == "remote":
             # Training on the NanoChat PC over SSH; agents and all data stay here (moon_tune/core/remote.py).
             from moon_tune.core.remote import RemoteTrainer
             self.trainer = RemoteTrainer.from_env(self.env, job, extra_env, timeout)

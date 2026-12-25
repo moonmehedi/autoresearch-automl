@@ -1,46 +1,42 @@
 # Two-PC setup: the experiment on the vLLM PC, training on the NanoChat PC
 
 ```
- vLLM PC (Linux, RTX PRO 5000 48 GB, ~1 TB disk)              NanoChat PC (native Windows, 32 GB GPU, ~100 GB)
- python -m moon_tune.cli start ...                SSH
-  ├─ CMA-ES                                     ───────────►  worker (python -m moon_tune.cli worker-*)
-  ├─ Analyst + Strategist (tools, sandbox)      ◄───────────   train.py + recorder, one trial at a time
-  ├─ vLLM: Qwen3.8-27B 4-bit (scripts/serve_llm)  Tailscale    result line, dynamics, checkpoints,
-  └─ data/runs/...  (ALL data, live dataset)                   then deletes the trial folder
+ vLLM PC (Linux, RTX PRO 5000 48 GB, ~1 TB disk)              NanoChat PC (native Windows, RTX 5090 32 GB, no admin)
+ python -m moon_tune.cli start ...          SSH: the worker connects OUT
+  ├─ CMA-ES                                   ◄───────────  python -m moon_tune.cli worker-loop
+  ├─ Analyst + Strategist (tools, sandbox)    next-job ──►   train.py + recorder, one trial at a time
+  ├─ vLLM: Qwen3.8-27B 4-bit (serve_llm.sh)   ◄───────────   put-files dynamics, put-result,
+  ├─ data/queue/  (pending, claimed, results)                put-files checkpoints, finish,
+  └─ data/runs/... (ALL data, live dataset)                  then deletes the trial folder
 ```
 
 * The **vLLM PC** runs the experiment and keeps all data; the **NanoChat PC** only trains
-  (`moon_tune/core/remote.py`). Its disk holds the environments, the data cache and at most ~2 trials.
-* Per trial: `worker-trial` (config on stdin, one result line back), `worker-fetch --part dynamics` (now, a
-  few MB), `worker-fetch --part checkpoints` + `worker-clean` (background, during the next trial).
+  (`moon_tune/core/jobqueue.py`, `TRAINER=queue`). Its disk holds the environments, the data cache and one trial.
+* The worker's key may run only `cli queue-gate` on the vLLM PC (forced command in `~/.ssh/authorized_keys`).
 * Training timings come from the NanoChat PC, so transfers never count against the training budget.
 * Both PCs must be on the same git commit (the worker checks `train.py`, `dynrec.py`, `prepare.py`).
 * All three arms train on the NanoChat PC's GPU; never compare with runs from another GPU.
 
 ---
 
-## Part 1. NanoChat PC (Windows): once
+## Part 1. NanoChat PC (Windows, no admin rights): once
 
-The user installs: NVIDIA driver, Git for Windows, VS Code with the Claude extension, Tailscale (same tailnet as
-the vLLM PC). Power: never sleep; pause Windows Update during runs.
-
-The NanoChat PC's Claude then does tasks T1-T4 of `../../COMMUNICATE_NANOCHAT_PC.md`: clone the repo, create
-both environments (`uv`), download the data, run the tests and the 20 s `smoke` training test, and enable
-Windows' OpenSSH server with the vLLM PC's public key. No `.env` is needed there.
+Installed already: NVIDIA driver, Git for Windows, VS Code with the Claude extension. Power: never sleep; no
+restarts during runs. The NanoChat PC's Claude does tasks T1-T5 of `../../COMMUNICATE_NANOCHAT_PC.md`: clone,
+both environments (`uv`), data, tests, the 20 s `smoke` test; a worker SSH key and `moon-tune\.env`
+(`QUEUE_HOST`, `QUEUE_SSH_OPTS`); then, once its key is added here, `cli worker-loop` in its own window.
 
 ## Part 2. vLLM PC (Linux): once
 
 Already done: vLLM 0.34.0 in `~/vllm-env`, model `RedHatAI/Qwen3.8-27B-INT4`, `scripts/serve_llm.sh`, server key
-in `.env`, SSH key `~/.ssh/moontune_nanochat`.
+in `.env`.
 
-After the NanoChat PC reports T4, in `moon-tune/.env`:
+When the NanoChat PC reports its public key, add one line to `~/.ssh/authorized_keys`:
 ```
-TRAINER=remote
-REMOTE_HOST=<windows-user>@<tailscale-ip>
-REMOTE_PYTHON=C:\Users\<windows-user>\auto_research\moon-tune\.venv\Scripts\python.exe
-REMOTE_SSH_OPTS=-i /home/moon/.ssh/moontune_nanochat
+from="<its IP>",restrict,command="/home/moon/auto_research/moon-tune/.venv/bin/python -X utf8 -m moon_tune.cli queue-gate" ssh-ed25519 AAAA... moontune-worker
 ```
-Then `.venv/bin/python -m moon_tune.cli check-worker` (reachable, same code, GPU, disk).
+and set `TRAINER=queue` in `moon-tune/.env`. Once its worker runs: `.venv/bin/python -m moon_tune.cli check-worker`
+(last seen, GPU, same code), then `cli preflight` (one real 300 s trial through the queue).
 
 LLM server (only for Arms C/D; it holds ~22 GB of this shared GPU, so stop it afterwards):
 ```bash

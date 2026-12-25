@@ -95,6 +95,19 @@ without recording the trial and `cli start` restarts it. SSH key: `~/.ssh/moontu
 `../COMMUNICATE_NANOCHAT_PC.md`). Tested with the vLLM PC as its own worker (`REMOTE_HOST=local`).
 The NanoChat PC needs no `.env` and no LLM key.
 
+**M17 (2026-12-26). The NanoChat PC is a pull worker** (`moon_tune/core/jobqueue.py`, `TRAINER=queue`). *Why:* the
+user has no admin rights on the NanoChat PC, so Windows' SSH server cannot be installed and M16's push mode
+cannot reach it. Its port 22 is closed, but it reaches the vLLM PC's port 22 (tested 2026-12-26) and has the
+built-in `ssh.exe`. So `cli worker-loop` there long-polls `next-job` over SSH, trains, and uploads the dynamics
+(tar.gz), the result and the checkpoints (tar) with `put-files` / `put-result` / `finish`. On the vLLM PC the
+worker's key runs only `cli queue-gate` (authorized_keys: `from=`, `restrict`, forced command). The gate allows
+five verbs, checks names, takes the destination from its own job file, and unpacks with tarfile's `data` filter.
+Queue: `data/queue/{pending,claimed,results}/<job>__<trial>.json`; claiming is an atomic rename. A claim silent
+for timeout + 30 min goes back to pending. After an orchestrator restart, a queued, running or finished trial
+is kept only if its config matches. An off worker makes the run wait; it does not fail. Tested: in-process
+(`tests/test_jobqueue.py`) and over real SSH to this PC with a throwaway restricted key (round trip OK; a shell
+command and port forwarding were refused). Push mode (M16) stays for a worker with an SSH server.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two
@@ -122,7 +135,9 @@ The NanoChat PC needs no `.env` and no LLM key.
   tools and run_python, and the Strategist overrode CMA-ES with reasons. Per agent trial: ~260k prompt
   + ~19k completion tokens, ~7-8 min (Analyst used its full 14 tools on the first trial). Over ~110 trials
   this adds ~13-14 h of wall time to Arm D (not training budget), so D takes ~1 day, C ~20 h.
-* NanoChat PC: not set up yet. Next: `docs/TWO_PC_SETUP.md` Part 1, then preflight, then Arm A.
+* 2026-12-26: NanoChat PC (RTX 5090 32 GB, no admin rights) can reach this PC on port 22; its own port 22 is
+  closed. So it becomes a pull worker (M17). It showed 8.9 GB / 47 % GPU use with nothing of ours running: to
+  be explained before Arm A. Next: its Claude does T1-T4, I add its key, it starts `worker-loop`, then preflight.
 
 ## 5. Messages between the PCs
 
