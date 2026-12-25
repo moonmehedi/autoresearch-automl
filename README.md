@@ -46,11 +46,11 @@ the LLM predict which of two configs ends better from the first 30 % of their dy
 ## Two PCs
 
 ```
- NanoChat PC (Windows, 32 GB GPU)                          vLLM PC (Linux, RTX PRO 5000 48 GB)
- moon-tune: CMA-ES, agents, tools, sandbox,   chat requests  vLLM serving Qwen3.8-27B (4-bit)
- train.py + recorder, all data            ───────────────► OpenAI-compatible API, port 8000
-                                          ◄─────────────── Tailscale 100.66.184.116, API key
-                                            tool calls / answers
+ vLLM PC (Linux, RTX PRO 5000 48 GB, ~1 TB disk)             NanoChat PC (Windows, 32 GB GPU, ~100 GB disk)
+ orchestrator, CMA-ES, Analyst + Strategist,    SSH (Tailscale)
+ tools + sandbox, vLLM (Qwen3.8-27B 4-bit),  ─────────────────►  worker: train.py + recorder, one trial
+ ALL experiment data (live dataset, notes,   ◄─────────────────  dynamics now, checkpoints in the background,
+ checkpoints)                                  result + data       then deleted on the NanoChat PC
 ```
 
 Setup and run commands: `moon-tune/docs/TWO_PC_SETUP.md`.

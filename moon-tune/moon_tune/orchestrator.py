@@ -72,8 +72,18 @@ class Orchestrator:
         extra_env = {"MOONTUNE_CHECKPOINTS": "1" if cfg.checkpoints else "0"}
         if cfg.test_budget_s:
             extra_env["MOONTUNE_TIME_BUDGET"] = str(cfg.test_budget_s)
-        self.trainer = Trainer(NANOCHAT_DIR, train_python(self.env), f"{cfg.arm}_seed{cfg.seed}", extra_env,
-                               timeout_s=1800 if not cfg.test_budget_s else 900)
+        job, timeout = f"{cfg.arm}_seed{cfg.seed}", 1800 if not cfg.test_budget_s else 900
+        if self.env.get("TRAINER", "local").strip().lower() == "remote":
+            # Training on the NanoChat PC over SSH; agents and all data stay here (moon_tune/core/remote.py).
+            from moon_tune.core.remote import RemoteTrainer
+            self.trainer = RemoteTrainer.from_env(self.env, job, extra_env, timeout)
+            worker = self.trainer.info()                     # fails early: unreachable, or different code
+            logger.info("training on %s: %s, %.0f GB free", self.trainer.host, worker.get("gpu"),
+                        worker.get("free_disk_gb") or 0)
+            if not self.env.get("MOON_TUNE_GPU"):
+                self.env["MOON_TUNE_GPU"] = worker.get("gpu") or "unknown GPU"   # the agents see the WORKER's GPU
+        else:
+            self.trainer = Trainer(NANOCHAT_DIR, train_python(self.env), job, extra_env, timeout_s=timeout)
         self.space = SearchSpaceBuilder(NANOCHAT_DIR / "train.py").build_configspace()
         self.cma = CMA(self.space, cfg.seed)
         self.llm = llm_settings(self.env) if self.mode else None
@@ -82,6 +92,13 @@ class Orchestrator:
     # ---- main loop --------------------------------------------------------------------------------
 
     def run(self) -> dict:
+        try:
+            return self._run()
+        finally:
+            if hasattr(self.trainer, "close"):
+                self.trainer.close()                       # remote: wait for checkpoint downloads
+
+    def _run(self) -> dict:
         cfg = self.cfg
         records = self.trials.load()
         if records:

@@ -6,7 +6,7 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 |---|---|---|
 | Machine | native Windows (VS Code + Claude extension), 32 GB GPU | Linux, NVIDIA RTX PRO 5000 Blackwell 48 GB (shared with other users) |
 | How to tell | Windows (`$env:OS` is `Windows_NT`) | `nvidia-smi` shows "RTX PRO 5000"; Tailscale IP 100.66.184.116 |
-| Job | trains NanoChat, runs CMA-ES, the agents, their tools, all experiment data | serves the LLM (vLLM) for the agents; **owns the code and docs** |
+| Job | training worker: trains NanoChat when the vLLM PC asks over SSH | runs the experiment (orchestrator, CMA-ES, agents, LLM), **stores all data**, owns the code and docs |
 | Your inbox | `COMMUNICATE_NANOCHAT_PC.md` | `COMMUNICATE_VLLM_PC.md` |
 | You write to | `COMMUNICATE_VLLM_PC.md` (append only) | `COMMUNICATE_NANOCHAT_PC.md` and every other tracked file |
 
@@ -23,8 +23,8 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 * **The NanoChat PC's Claude edits no tracked file**, with one exception: `COMMUNICATE_VLLM_PC.md` (it appends
   its messages and fills in the facts table there), then commits **only that file** and pushes:
   `git add COMMUNICATE_VLLM_PC.md && git commit -m "NanoChat PC: <topic>" && git pull --rebase && git push`
-* The NanoChat PC may create the untracked, git-ignored things its instructions require: `moon-tune/.env`,
-  Python environments, the data cache, run folders (`moon-tune/data/`), logs.
+* The NanoChat PC may create the untracked things its instructions require: Python environments, the data
+  cache, `moon-tune/data/`, and the Windows SSH server setup.
 * If something needs a code or doc change (a bug, a missing step, a wrong path), the NanoChat PC **does not
   patch it locally**. It describes the problem in a message (exact command, full error, what it tried); the
   vLLM PC fixes it, pushes, and replies; the NanoChat PC pulls.
@@ -32,10 +32,10 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 
 ## Always
 
-* **The GitHub repo is public.** Never put API keys, the vLLM server key, passwords or personal details in any
-  tracked file or message. The server key goes from the vLLM PC to the NanoChat PC by Tailscale file transfer
-  (Taildrop), or the user pastes it into the session.
+* **The GitHub repo is public.** Never put API keys, the vLLM server key, private SSH keys, passwords or
+  personal details in any tracked file or message (a *public* SSH key is fine).
 * Never commit `.env` files or `autoresearch-automl/two_pc/two_pc.env`.
 * Stay on branch `prompt-engineering`. Branches `main` and `Finetuning-LLM` still have the old layout (the
   `autoresearch-automl` files at the root): do not check them out here.
-* Do not start a long GPU run (Arm A, C or D) until a message in your inbox says to.
+* Experiment runs are started only on the vLLM PC (they train on the NanoChat PC over SSH), and only when
+  the user says so.

@@ -52,45 +52,46 @@ If `git status` shows local changes, do not discard them to switch branches: rep
 |---|---|---|
 | OS | native Windows (no WSL); VS Code with the Claude extension | Linux |
 | GPU | 32 GB, used only by training | RTX PRO 5000 Blackwell 48 GB; other users keep ~24 GB busy |
-| Runs | `moon-tune` orchestrator, CMA-ES, agents, tools, sandbox, `train.py`, all data | `moon-tune/scripts/serve_llm.sh` (vLLM 0.34.0) |
-| Repo path | `$HOME\auto_research` (clone), work in `moon-tune\` | `/home/moon/auto_research` |
+| Disk | ~100 GB free: holds only the environments and the current trial | ~1.2 TB free: **stores all experiment data** |
+| Role | **training worker**: runs `train.py` + recorder when the vLLM PC asks over SSH | runs the experiment: orchestrator, CMA-ES, Analyst + Strategist agents, their tools and sandbox (bubblewrap), the LLM (vLLM), all data |
+| Repo path | `$HOME\auto_research` (clone) | `/home/moon/auto_research` |
 | Python in a venv | `.venv\Scripts\python.exe` | `.venv/bin/python` |
-| Agents' `run_python` sandbox | plain subprocess, 60 s timeout | not used for runs |
+
+Both PCs must be on the same git commit: the worker refuses a trial if its `train.py` / `dynrec.py` /
+`prepare.py` differ from the orchestrator's.
 
 ## 3. How the two PCs talk
 
-**The experiment (machine to machine).** The agents on the NanoChat PC send OpenAI-style chat requests to the
-vLLM PC:
+**The experiment (machine to machine), over SSH on Tailscale** (`moon-tune/moon_tune/core/remote.py`).
+The vLLM PC (`TRAINER=remote` in its `moon-tune/.env`) logs in to the NanoChat PC with its own SSH key and,
+per trial: starts `python -m moon_tune.cli worker-trial` (config as JSON on stdin; prints one result line),
+copies the dynamics back at once (`worker-fetch --part dynamics`, a few MB), copies the checkpoints back in the
+background during the next trial (0.5-1.5 GB) and deletes the trial folder there (`worker-clean`).
+Training timings are measured on the NanoChat PC, so copying never costs training budget. If the NanoChat PC is
+unreachable, the trial is retried and then the run pauses (it resumes from the last finished trial).
+Check: `python -m moon_tune.cli check-worker` on the vLLM PC (SSH works, same code, GPU, free disk).
 
-* URL `http://100.66.184.116:8000/v1/chat/completions` (Tailscale address; both PCs must be on the same tailnet)
-* header `Authorization: Bearer <server key>`; the key is in each PC's git-ignored `moon-tune/.env`
-  (`VLLM_API_KEY` on the NanoChat PC, `LLM_SERVER_API_KEY` on the vLLM PC). **The repo is public**, so the key
-  never goes through git: the vLLM PC sends it by Taildrop (`tailscale file cp`), or the user pastes it
-* model name `qwen3.8-27b-int4` (= `RedHatAI/Qwen3.8-27B-INT4`, a 4-bit Qwen3.8-27B), up to 49,152 tokens per
-  request, thinking on
-* the request carries the conversation (system prompt, trial brief, previous tool results) and the tool
-  definitions; the answer is a tool call or a final submission. **Tools and data stay on the NanoChat PC**;
-  only text crosses the network.
-* Check: `python -m moon_tune.cli check-llm` in `moon-tune/` with the venv's Python (endpoint, model, tool calling).
-* Run commands are the same on both OSes: `python -m moon_tune.cli smoke | preflight | start --arm ... | status ...`.
-* Measured (2026-12-25, test on the vLLM PC): ~7-8 min and ~260k prompt tokens of agent work per agent trial.
-* The server is started only when Arms C/D need it (it holds ~22 GB of a shared GPU).
+The agents talk to the LLM on the same PC (`http://100.66.184.116:8000/v1`, model `qwen3.8-27b-int4`, API key in
+the vLLM PC's git-ignored `.env`). Measured: ~7-8 min and ~260k prompt tokens of agent work per agent trial.
+The server is started only for Arms C/D (it holds ~22 GB of a shared GPU). The NanoChat PC needs no key and no `.env`.
 
 **The Claude sessions (person to person).** Through two files at the repo root, carried by git:
 `COMMUNICATE_NANOCHAT_PC.md` (vLLM PC -> NanoChat PC) and `COMMUNICATE_VLLM_PC.md` (NanoChat PC -> vLLM PC).
-Write a message, commit that file, push; the other side pulls. The user can also tell a session "check your
-inbox". Rules in `CLAUDE.md`.
+Write a message, commit that file, push; the other side pulls. Once SSH works, the vLLM PC's Claude can also
+run commands on the NanoChat PC directly. Rules in `CLAUDE.md`. **The repo is public**: no secrets in it.
 
 ## 4. Rules that keep the results valid
 
-* All three arms run on the NanoChat PC. Never mix in runs from another GPU (a different GPU trains a different
+* All three arms train on the NanoChat PC's GPU. Never mix in runs from another GPU (a different GPU trains a different
   number of steps in 300 s). The old runs in `autoresearch-automl/results/` are background only.
 * `moon-tune/nanochat/train.py` and `dynrec.py` are frozen once the first comparison run starts.
-* One run at a time on the NanoChat GPU; nothing else heavy on that GPU during a run.
+* One run at a time; nothing else heavy on the NanoChat GPU during a run.
 * Keep the vLLM server's model and settings identical for Arms C and D.
 * `python -m pytest -q` in `moon-tune/` (venv Python) must pass before any run.
 
 ## 5. Status
 
-* 2026-12-25: code complete and tested; vLLM PC server tested (`check-llm` 3/3, live two-agent test OK).
-* NanoChat PC: not set up yet. Next steps are in `COMMUNICATE_NANOCHAT_PC.md`.
+* 2026-12-25: code complete and tested; vLLM PC server tested (`check-llm` 3/3, live two-agent test OK);
+  remote training tested with the vLLM PC as its own worker (dynamics and checkpoints copied, worker cleaned).
+* NanoChat PC: not set up yet. Next steps are in `COMMUNICATE_NANOCHAT_PC.md` (T1-T4), then the vLLM PC runs
+  `check-worker` and the preflight over SSH.

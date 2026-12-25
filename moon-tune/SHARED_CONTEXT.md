@@ -83,6 +83,18 @@ launchers replaced by CLI commands for every OS: `smoke` (20 s GPU test), `prefl
 MSVC Build Tools. The weaker Windows sandbox is acceptable: the code comes from our own model and reads our own
 data; every call is logged. The server key travels by Taildrop, never git (the repo is public).
 
+**M16 (2026-12-25). The experiment and all data move to the vLLM PC; the NanoChat PC is only a training worker
+over SSH** (`moon_tune/core/remote.py`, `TRAINER=remote`). *Why:* the NanoChat PC has ~100 GB free; one arm needs
+60-180 GB of checkpoints. The vLLM PC has ~1.2 TB, the LLM, and bubblewrap for the agents' sandbox (so the weaker
+Windows sandbox of M15 is not used in runs), and the agents read the data locally. Per trial the worker trains
+into `data/remote_trials/<job>/<trial>/`; the dynamics are copied back at once, the checkpoints in the background
+during the next trial, then the worker's folder is deleted. Timings come from the worker, so transfers cost no
+training budget (transfer seconds are recorded in `machine`). The worker refuses a trial if `train.py`,
+`dynrec.py` or `prepare.py` differ (CRLF-normalised hashes). Unreachable worker: 3 tries, then the run stops
+without recording the trial and `cli start` restarts it. SSH key: `~/.ssh/moontune_nanochat` (public part in
+`../COMMUNICATE_NANOCHAT_PC.md`). Tested with the vLLM PC as its own worker (`REMOTE_HOST=local`).
+The NanoChat PC needs no `.env` and no LLM key.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two

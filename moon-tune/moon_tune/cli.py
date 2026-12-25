@@ -5,6 +5,7 @@
   smoke        20-second training test on the GPU (is the setup able to train NanoChat at all?)
   preflight    one full 300 s trial with the recorder, in a throwaway folder; prints its numbers
   check-llm    check the LLM endpoint: reachable, model exists, tool calling works
+  check-worker check the remote training PC (TRAINER=remote): reachable over SSH, same code, GPU, disk
   status       short status of a run
   feasibility  Stage 2 offline check on a finished run
 """
@@ -51,6 +52,16 @@ def main(argv=None) -> int:
     sub.add_parser("smoke", help="20-second GPU training test")
     sub.add_parser("preflight", help="one full recorded 300 s trial in data/preflight/")
     sub.add_parser("check-llm", help="test the LLM endpoint configured in .env")
+    sub.add_parser("check-worker", help="test the remote training worker configured in .env (TRAINER=remote)")
+    # Worker side, called over SSH by RemoteTrainer on the orchestrator's PC (not for people):
+    sub.add_parser("worker-info")
+    sub.add_parser("worker-trial")
+    for name in ("worker-fetch", "worker-clean"):
+        w = sub.add_parser(name)
+        w.add_argument("--job", required=True)
+        w.add_argument("--trial", required=True)
+        if name == "worker-fetch":
+            w.add_argument("--part", choices=["dynamics", "checkpoints"], required=True)
 
     s = sub.add_parser("status")
     s.add_argument("run_dir", type=Path)
@@ -79,6 +90,17 @@ def main(argv=None) -> int:
         return one_trial(a.cmd)
     if a.cmd == "check-llm":
         return check_llm()
+    if a.cmd == "check-worker":
+        return check_worker()
+    if a.cmd.startswith("worker-"):
+        from moon_tune.core import remote
+        if a.cmd == "worker-info":
+            return remote.worker_info()
+        if a.cmd == "worker-trial":
+            return remote.worker_trial()
+        if a.cmd == "worker-fetch":
+            return remote.worker_fetch(a.job, a.trial, a.part)
+        return remote.worker_clean(a.job, a.trial)
     if a.cmd == "status":
         return status(a.run_dir)
     if a.cmd == "feasibility":
@@ -153,6 +175,25 @@ def start(arm: str, seed: int, hours: float) -> int:
             time.sleep(60)
     finally:
         (run / "supervisor.pid").unlink(missing_ok=True)
+
+
+def check_worker() -> int:
+    from moon_tune.core.remote import RemoteTrainer
+    from moon_tune.settings import load_env
+    env = load_env()
+    if env.get("TRAINER", "local").strip().lower() != "remote":
+        print("TRAINER is not 'remote' in .env: training runs on this PC")
+        return 0
+    t = RemoteTrainer.from_env(env, "check", {}, 60)
+    print(f"worker {t.host}, interpreter {t.remote_python}")
+    try:
+        info = t.info()
+    except Exception as e:
+        print(f"FAIL: {e}")
+        return 1
+    print(f"OK   reachable, same training code; GPU {info['gpu']}, {info['free_disk_gb']} GB free, "
+          f"platform {info['platform']}")
+    return 0
 
 
 def check_llm() -> int:
