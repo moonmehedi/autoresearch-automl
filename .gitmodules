@@ -1,3 +1,3 @@
 [submodule "autoresearch"]
-	path = autoresearch
+	path = autoresearch-automl/autoresearch
 	url = https://github.com/ferreirafabio/autoresearch.git

@@ -1,0 +1,665 @@
+{
+ "hparams": {
+  "MAX_SEQ_LEN": 2048,
+  "TIME_BUDGET": 40,
+  "ASPECT_RATIO": 64,
+  "HEAD_DIM": 128,
+  "WINDOW_PATTERN": "SSSL",
+  "TOTAL_BATCH_SIZE": 524288,
+  "EMBEDDING_LR": 0.6,
+  "UNEMBEDDING_LR": 0.004,
+  "MATRIX_LR": 0.04,
+  "SCALAR_LR": 0.5,
+  "WEIGHT_DECAY": 0.2,
+  "ADAM_BETAS": [
+   0.8,
+   0.95
+  ],
+  "WARMUP_RATIO": 0.0,
+  "WARMDOWN_RATIO": 0.5,
+  "FINAL_LR_FRAC": 0.0,
+  "DEPTH": 8,
+  "DEVICE_BATCH_SIZE": 32,
+  "H100_BF16_PEAK_FLOPS": 989500000000000.0
+ },
+ "model_config": {
+  "sequence_len": 2048,
+  "vocab_size": 8192,
+  "n_layer": 8,
+  "n_head": 4,
+  "n_kv_head": 4,
+  "n_embd": 512,
+  "window_pattern": "SSSL"
+ },
+ "param_counts": {
+  "wte": 4194304,
+  "value_embeds": 16777216,
+  "lm_head": 4194304,
+  "transformer_matrices": 25166336,
+  "scalars": 16,
+  "total": 50332176
+ },
+ "num_flops_per_token": 239078400,
+ "grad_accum_steps": 8,
+ "time_budget": 40,
+ "recorder": {
+  "tensor_every": 10,
+  "probe_every": 20,
+  "checkpoints": true,
+  "probe_rows": 2,
+  "checkpoint_fracs": [
+   0.0,
+   0.25,
+   0.5,
+   0.75,
+   1.0
+  ]
+ },
+ "tensors": [
+  {
+   "name": "resid_lambdas",
+   "layer": -1,
+   "kind": "resid_lambdas",
+   "shape": [
+    8
+   ],
+   "group": "resid_lambdas"
+  },
+  {
+   "name": "x0_lambdas",
+   "layer": -1,
+   "kind": "x0_lambdas",
+   "shape": [
+    8
+   ],
+   "group": "x0_lambdas"
+  },
+  {
+   "name": "transformer.wte.weight",
+   "layer": -1,
+   "kind": "wte",
+   "shape": [
+    8192,
+    512
+   ],
+   "group": "wte"
+  },
+  {
+   "name": "transformer.h.0.attn.c_q.weight",
+   "layer": 0,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.0.attn.c_k.weight",
+   "layer": 0,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.0.attn.c_v.weight",
+   "layer": 0,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.0.attn.c_proj.weight",
+   "layer": 0,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.0.mlp.c_fc.weight",
+   "layer": 0,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.0.mlp.c_proj.weight",
+   "layer": 0,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.attn.c_q.weight",
+   "layer": 1,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.attn.c_k.weight",
+   "layer": 1,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.attn.c_v.weight",
+   "layer": 1,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.attn.c_proj.weight",
+   "layer": 1,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.attn.ve_gate.weight",
+   "layer": 1,
+   "kind": "attn.ve_gate",
+   "shape": [
+    4,
+    32
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.mlp.c_fc.weight",
+   "layer": 1,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.1.mlp.c_proj.weight",
+   "layer": 1,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.2.attn.c_q.weight",
+   "layer": 2,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.2.attn.c_k.weight",
+   "layer": 2,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.2.attn.c_v.weight",
+   "layer": 2,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.2.attn.c_proj.weight",
+   "layer": 2,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.2.mlp.c_fc.weight",
+   "layer": 2,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.2.mlp.c_proj.weight",
+   "layer": 2,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.attn.c_q.weight",
+   "layer": 3,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.attn.c_k.weight",
+   "layer": 3,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.attn.c_v.weight",
+   "layer": 3,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.attn.c_proj.weight",
+   "layer": 3,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.attn.ve_gate.weight",
+   "layer": 3,
+   "kind": "attn.ve_gate",
+   "shape": [
+    4,
+    32
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.mlp.c_fc.weight",
+   "layer": 3,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.3.mlp.c_proj.weight",
+   "layer": 3,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.4.attn.c_q.weight",
+   "layer": 4,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.4.attn.c_k.weight",
+   "layer": 4,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.4.attn.c_v.weight",
+   "layer": 4,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.4.attn.c_proj.weight",
+   "layer": 4,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.4.mlp.c_fc.weight",
+   "layer": 4,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.4.mlp.c_proj.weight",
+   "layer": 4,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.attn.c_q.weight",
+   "layer": 5,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.attn.c_k.weight",
+   "layer": 5,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.attn.c_v.weight",
+   "layer": 5,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.attn.c_proj.weight",
+   "layer": 5,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.attn.ve_gate.weight",
+   "layer": 5,
+   "kind": "attn.ve_gate",
+   "shape": [
+    4,
+    32
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.mlp.c_fc.weight",
+   "layer": 5,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.5.mlp.c_proj.weight",
+   "layer": 5,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.6.attn.c_q.weight",
+   "layer": 6,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.6.attn.c_k.weight",
+   "layer": 6,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.6.attn.c_v.weight",
+   "layer": 6,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.6.attn.c_proj.weight",
+   "layer": 6,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.6.mlp.c_fc.weight",
+   "layer": 6,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.6.mlp.c_proj.weight",
+   "layer": 6,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.attn.c_q.weight",
+   "layer": 7,
+   "kind": "attn.c_q",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.attn.c_k.weight",
+   "layer": 7,
+   "kind": "attn.c_k",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.attn.c_v.weight",
+   "layer": 7,
+   "kind": "attn.c_v",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.attn.c_proj.weight",
+   "layer": 7,
+   "kind": "attn.c_proj",
+   "shape": [
+    512,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.attn.ve_gate.weight",
+   "layer": 7,
+   "kind": "attn.ve_gate",
+   "shape": [
+    4,
+    32
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.mlp.c_fc.weight",
+   "layer": 7,
+   "kind": "mlp.c_fc",
+   "shape": [
+    2048,
+    512
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "transformer.h.7.mlp.c_proj.weight",
+   "layer": 7,
+   "kind": "mlp.c_proj",
+   "shape": [
+    512,
+    2048
+   ],
+   "group": "muon_matrices"
+  },
+  {
+   "name": "lm_head.weight",
+   "layer": -1,
+   "kind": "lm_head",
+   "shape": [
+    8192,
+    512
+   ],
+   "group": "lm_head"
+  },
+  {
+   "name": "value_embeds.1.weight",
+   "layer": 1,
+   "kind": "value_embed",
+   "shape": [
+    8192,
+    512
+   ],
+   "group": "value_embeds"
+  },
+  {
+   "name": "value_embeds.3.weight",
+   "layer": 3,
+   "kind": "value_embed",
+   "shape": [
+    8192,
+    512
+   ],
+   "group": "value_embeds"
+  },
+  {
+   "name": "value_embeds.5.weight",
+   "layer": 5,
+   "kind": "value_embed",
+   "shape": [
+    8192,
+    512
+   ],
+   "group": "value_embeds"
+  },
+  {
+   "name": "value_embeds.7.weight",
+   "layer": 7,
+   "kind": "value_embed",
+   "shape": [
+    8192,
+    512
+   ],
+   "group": "value_embeds"
+  }
+ ],
+ "status": "finished",
+ "started_at": 1798009541.5434897,
+ "training_seconds": 132.45642948150635,
+ "num_steps": 34,
+ "recorded_steps": 34,
+ "recorder_overhead_s": 205.15,
+ "ended_at": 1798009906.5102444
+}

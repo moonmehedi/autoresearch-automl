@@ -1,0 +1,27 @@
+# Python environment for training NanoChat (train.py, prepare.py, dynrec.py). It is separate from the
+# orchestrator's environment (../pyproject.toml) because it needs a CUDA build of torch.
+# Same versions as Karpathy's autoresearch (autoresearch-automl/autoresearch/pyproject.toml).
+#   cd nanochat && uv sync        -> creates nanochat/.venv
+[project]
+name = "moon-tune-nanochat"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=2.2.6",
+    "pyarrow>=21.0.0",
+    "requests>=2.32.0",
+    "rustbpe>=0.1.0",
+    "tiktoken>=0.11.0",
+    "torch==2.9.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

@@ -1,0 +1,32 @@
+[project]
+name = "moon-tune"
+version = "0.1.0"
+description = "CMA-ES + LLM agents that read NanoChat training dynamics for hyperparameter optimization"
+requires-python = ">=3.12"
+dependencies = [
+    "optuna==5.1.0",
+    "cmaes==0.13.1",
+    "ConfigSpace==1.2.0",
+    "openai",
+    "pandas",
+    "pyarrow",
+    "numpy",
+    "scipy",
+    "scikit-learn",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+moon-tune = "moon_tune.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["moon_tune*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

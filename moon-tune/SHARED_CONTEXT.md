@@ -1,0 +1,109 @@
+# Shared context for Claude sessions working on Moon-Tune
+
+**Read this before doing anything in this repo.** Decisions are append-only (newest at the bottom); a
+reversed decision gets a new entry. Keep personal details out of this file. Commit or push only when the
+user asks. Background before this repo: `../autoresearch-automl/SHARED_CONTEXT.md` (decisions D1-D12).
+Cross-project and two-PC knowledge: `../SHARED_CONTEXT.md`; PC-to-PC messages: `../COMMUNICATE_*.md`.
+
+## 1. Goal
+
+Test the hypothesis that an LLM needs the base model's *training dynamics* to choose good hyperparameters.
+Task: NanoChat (`nanochat/train.py`, 300 s per trial, minimise val_bpb) on PC-1 (RTX PRO 5000 Blackwell, 48 GB).
+Direction 1 (now): dynamics in the prompt, through agents with tools. Direction 2 (later): fine-tuning.
+
+## 2. Decision log
+
+**M1 (2026-12-23). New repo `moon-tune`; code reused from autoresearch-automl by copying.**
+Copied unchanged: `core/search_space.py`, `core/config_injector.py`, `optim/cma_resume.py`, `nanochat/prepare.py`,
+and the flex_attention-patched `train.py` (identical to `experiments/own_gpu/train_patched.py`).
+*Why:* a frozen, self-contained copy cannot change under the runs.
+
+**M2. Three arms, seed 0 first: A `cma_es`, C `agent_fixed`, D `agent_decide`** (user's choice). No
+"Centaur without dynamics" arm, so C vs A cannot separate "LLM helps" from "dynamics help"; the Stage 2
+feasibility check covers part of that.
+
+**M3. Two LLM agents: Analyst (after every trial from warm-up end) and Strategist (decision turns).**
+*Why:* with one agent, Arm C would analyse only every 3rd trial. More agents = more calls, more variance,
+harder attribution. Warm-up 10 trials (as Centaur). Arm C schedule: trials 10, 13, 16, ...
+
+**M4. Recorder in train.py (`nanochat/dynrec.py`), on for EVERY arm.** Changes to train.py: recorder
+created before `torch.compile`; weight snapshot on every 10th step measured and subtracted from `dt`;
+`model.zero_grad` moved below the timed region; a test-only `MOONTUNE_TIME_BUDGET` override.
+The probe uses an explicit eager forward (no hooks: hooks on compiled modules can force recompiles).
+FREEZE train.py and dynrec.py once real runs start.
+
+**M5. CMA-ES is told the config REALLY trained (after power-of-2 snapping, or the agent's).** The old live
+`cma_es` told its raw sample. Same rule in all arms. `tests/test_cma.py` proves the proposals equal the old
+backend's for the same history.
+
+**M6. Failed trials cost their wall time from the budget** (old runner's convention); successful ones
+their `training_seconds`.
+
+**M7. Agents' sandbox: bubblewrap, read-only filesystem, no network, 60 s, 6 GB.** Every code + output logged.
+
+**M8. Reading other runs' data (`--reference-run`) is OFF for the A/C/D comparison.** It would give an arm
+another run's trials for free.
+
+**M9. LLM: `qwen/qwen3.8-27b` on Groq** (user's choice), provider switchable to vLLM (PC-2) in `.env`.
+The key lives only in `.env` (git-ignored, mode 600).
+
+**M10. Stage 2 feasibility uses only the first 30 % of each trial's dynamics.** Full-run features include
+the final training loss, which nearly equals the answer.
+
+**M11 (2026-12-25). Machines swapped: training moves to the Windows PC (WSL2), the LLM to the Linux PC.**
+NanoChat PC (Windows 11 + WSL2 Ubuntu, ~32 GB GPU) runs everything except the LLM: CMA-ES, agents, tools,
+sandbox, training, data. vLLM PC (this Linux PC, RTX PRO 5000 48 GB) runs only vLLM. They talk over
+Tailscale (vLLM PC = 100.66.184.116). Setup: `docs/TWO_PC_SETUP.md`.
+*Why:* the user's choice; also the Linux PC is shared and was overloaded (noisy step times), which hurts
+training far more than LLM serving. All three arms run on the NanoChat PC, so they stay comparable; results
+from the Linux PC's GPU must not be mixed in.
+
+**M12 (2026-12-25). LLM for Arms C and D: `RedHatAI/Qwen3.8-27B-INT4` on vLLM 0.34.0** (replaces Groq, M9).
+Same base model as Groq's `qwen/qwen3.8-27b` (open weights, Apache-2.0), 4-bit weights (W4A16) + FP8 KV
+cache, text only (`--language-model-only`), tool parser `qwen3_xml`, reasoning parser `qwen3` (thinking ON,
+the reasoning is logged). *Why:* Groq's free tier allows 7,000 input tokens/min; C+D need ~20-25 M input
+tokens. The FP8 model (31 GB) does not fit: other users keep ~24 GB of the 48 GB GPU busy, so vLLM gets 46 %
+(~22 GB). Keep the server settings fixed between C and D.
+
+**M13 (2026-12-25). The NanoChat PC has its own training environment `nanochat/.venv`** (`nanochat/pyproject.toml`,
+same versions as autoresearch: torch 2.9.1 cu128). `TRAIN_PYTHON` empty = that interpreter. The GPU name
+shown to the agents comes from nvidia-smi when `MOON_TUNE_GPU` is empty.
+
+**M14 (2026-12-25). One git repo rooted at `auto_research/`: `autoresearch-automl/` and `moon-tune/` side by side**
+(user's choice; remote `moonmehedi/autoresearch-automl`, branch `prompt-engineering`). Claude on either PC can
+read the base project. Moon-Tune stays self-contained (own venvs, `.gitignore`, `.env`, CLAUDE.md, this file)
+so it can later move to its own repo. The parent's `TWO_PC_SETUP.md` and `two_pc/` are for the old backends.
+
+## 3. Status (2026-12-23)
+
+* Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two
+  agents, orchestrator (3 arms, resume, fallback), feasibility check, launcher. `pytest`: 12 pass.
+* Groq: model and tool calling verified. **Blocker:** this key's tier allows 7,000 input tokens/min and
+  ~100 requests per window; one agent request is ~7-8k tokens and a run needs ~1,000-2,000 requests.
+  Arms C and D cannot run on this tier. Options: Groq Dev Tier, or vLLM on PC-2. Waiting for the user.
+* **Blocker for timing:** on 2026-12-23 PC-1 was overloaded by another user's jobs (RAM 119/123 GB, swap
+  full, load ~400 on 32 cores). Step times spiked (5 s, 100 s against 1.25 s), so trials would train less
+  than on a quiet machine. Each trial now records load and free RAM before and after (`machine` field).
+  Run `scripts/preflight_trial.sh` on a quiet machine before Arm A.
+* Recorder overhead under that load: 205 s wall for 34 steps (not training time). Measure again on a
+  quiet machine with the preflight.
+* Not started: Arm A run, feasibility check, Arms C and D.
+
+## 4. Status (2026-12-25)
+
+* 2026-12-25: repo re-rooted (M14). The NanoChat PC clones the repo into `~/auto_research`, branch
+  `prompt-engineering`, and works in `moon-tune/`.
+* vLLM PC: model downloaded, `scripts/serve_llm.sh` written; server settings and a new API key in `.env`.
+  Tested 2026-12-25: server starts (model 16.7 GiB + 53k-token cache, ~22 GB of the GPU), `check-llm` 3/3 OK
+  over Tailscale. FlashInfer needs nvcc (missing), so the server uses FLASH_ATTN with a bf16 cache.
+  Server stopped afterwards so it does not hold the shared GPU; start it again before Arm C.
+* Live agent test (real LLM, fake trainer, Arm D, warm-up 3, 2 agent trials): both agents worked, used
+  tools and run_python, and the Strategist overrode CMA-ES with reasons. Per agent trial: ~260k prompt
+  + ~19k completion tokens, ~7-8 min (Analyst used its full 14 tools on the first trial). Over ~110 trials
+  this adds ~13-14 h of wall time to Arm D (not training budget), so D takes ~1 day, C ~20 h.
+* NanoChat PC: not set up yet. Next: `docs/TWO_PC_SETUP.md` Part 1, then preflight, then Arm A.
+
+## 5. Messages between the PCs
+
+Moved to the repo root: `../COMMUNICATE_NANOCHAT_PC.md` (to the NanoChat PC) and `../COMMUNICATE_VLLM_PC.md`
+(to the vLLM PC).
