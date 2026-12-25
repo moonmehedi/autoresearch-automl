@@ -54,7 +54,7 @@ If `git status` shows local changes, do not discard them to switch branches: rep
 | GPU | 32 GB, used only by training | RTX PRO 5000 Blackwell 48 GB; other users keep ~24 GB busy |
 | Disk | ~100 GB free: holds only the environments and the current trial | ~1.2 TB free: **stores all experiment data** |
 | Role | **training worker**: runs `train.py` + recorder when the vLLM PC asks over SSH | runs the experiment: orchestrator, CMA-ES, Analyst + Strategist agents, their tools and sandbox (bubblewrap), the LLM (vLLM), all data |
-| Repo path | `$HOME\auto_research` (clone) | `/home/moon/auto_research` |
+| Repo path | the folder the user named on drive E: (clone) | `/home/moon/auto_research` |
 | Python in a venv | `.venv\Scripts\python.exe` | `.venv/bin/python` |
 
 Both PCs must be on the same git commit: the worker refuses a trial if its `train.py` / `dynrec.py` /

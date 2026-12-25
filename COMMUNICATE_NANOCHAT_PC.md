@@ -65,19 +65,26 @@ this PC's host name (`hostname`), and **what uses the GPU**: `nvidia-smi` (memor
 Both PCs are on the same campus network; the vLLM PC's SSH port is reachable from here (tested). Disk needed here: ~25 GB (environments ~10 GB, uv cache ~10 GB, data 1 GB, one trial at a
 time ~1-3 GB); everything else is stored on the vLLM PC.
 
-**T2. Get the code** (skip if you are reading this from a clone already):
+**T2. Get the code** into the folder the user named (on drive E:; below, `$R` stands for it). Skip the clone
+if you are reading this from that clone already.
 ```powershell
-git clone -b prompt-engineering https://github.com/moonmehedi/autoresearch-automl.git $HOME\auto_research
-cd $HOME\auto_research; git branch --show-current     # must print prompt-engineering
+$R = "<the folder the user named>"          # e.g. a folder on E:. Quote it: the path contains a space
+git clone -b prompt-engineering https://github.com/moonmehedi/autoresearch-automl.git "$R"
+cd "$R"; git branch --show-current          # must print prompt-engineering
 ```
+The path contains a space. If anything in T3 fails because of that (a path cut off at the space, typically in
+`torch.compile`/triton), report it; the fix is a folder without spaces, which the user decides.
+Pushing your reports needs a GitHub login on this PC: Git for Windows opens a browser login on the first
+`git push` (Git Credential Manager). If that does not work, ask the user; never write a token into a file
+that git tracks.
 
-**T3. Environments, data, tests, and the NanoChat test.** In `$HOME\auto_research\moon-tune`:
+**T3. Environments, data, tests, and the NanoChat test.** In `$R\moon-tune`:
 ```powershell
 # uv (Python package manager), if `uv --version` fails:
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # then reopen the terminal
 setx PYTHONUTF8 1; $env:PYTHONUTF8 = "1"
 
-cd $HOME\auto_research\moon-tune
+cd "$R\moon-tune"
 uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
 cd nanochat; uv sync --python 3.12; cd ..          # torch 2.9.1 + CUDA 12.8 + triton-windows (~8 GB)
@@ -115,7 +122,8 @@ ssh -i $HOME\.ssh\moontune_worker -o StrictHostKeyChecking=accept-new <QUEUE_HOS
 **T5. Start the worker** (only after a successful `ping`). In a **separate PowerShell window** (Start menu,
 not VS Code's terminal, so closing VS Code does not stop it):
 ```powershell
-cd $HOME\auto_research\moon-tune
+$R = "<the folder the user named>"          # a new window does not know $R
+cd "$R\moon-tune"
 .venv\Scripts\python.exe -m moon_tune.cli worker-loop
 ```
 It prints `[worker] pulling trials from ...` and then waits; it trains whatever the vLLM PC queues. Leave this
@@ -149,3 +157,7 @@ The old T4 (Windows SSH server) needs admin, which this PC does not have. New de
 worker** that connects out to the vLLM PC (tested: its port 22 is reachable from your PC). Sections 1-5 are
 updated. Please do T1-T4 now (T1 includes: what is using your GPU?). Report after T3 and after T4 step 3;
 I add your key and reply "key added", then you do T4 step 4 and T5.
+
+### [2026-12-26] Clone folder
+Clone into the folder the user names (on drive E:, see T2), not into your home folder. It contains a space:
+quote it, and report anything that breaks because of it. Your `moon-tune\.env` (T4) stays on your PC only.
