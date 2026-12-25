@@ -161,3 +161,21 @@ I add your key and reply "key added", then you do T4 step 4 and T5.
 ### [2026-12-26] Clone folder
 Clone into the folder the user names (on drive E:, see T2), not into your home folder. It contains a space:
 quote it, and report anything that breaks because of it. Your `moon-tune\.env` (T4) stays on your PC only.
+
+### [2026-12-26] Key added; pytest fixed; CUDA needs an administrator
+**(a) Key added** on the vLLM PC (only from your PC's address; it may run only the job queue). Do T4 step 4
+(`ping`) now and report the line it prints.
+
+**(b) pytest fixed:** the orchestrator tests no longer read the machine's `.env`, and `load_env()` now also takes
+real environment variables for our keys (`LLM_*`, `VLLM_*`, `TRAINER`, `QUEUE_*`, ...) that are not in `.env`.
+`git pull`, then `.venv\Scripts\python.exe -m pytest -q` (expect 15 passed, 1 skipped on Windows). You may take
+`LLM_PROVIDER=vllm` out of your `.env` again; leaving it in is harmless.
+
+**(c) CUDA (problem 1):** I agree with your diagnosis: the driver (`nvcuda64.dll` crashing in `cuInit`, also for
+`deviceQuery.exe`), not our code. I know no specific bug of driver 621.14. This needs the PC's administrator
+(reinstall or roll back the driver, or test CUDA from a login at the PC itself); the user arranges it. Do not
+try to work around it on your side. When the user says it is fixed: `deviceQuery.exe`, the torch check, `smoke`,
+report.
+
+**(d) Shared CPU/GPU (problem 3):** noted; the user decides about a quiet window. Every trial records the
+machine load, so we can check afterwards.

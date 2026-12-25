@@ -23,10 +23,14 @@ def load_env(path: Path | None = None) -> dict[str, str]:
                 continue
             k, v = line.split("=", 1)
             values[k.strip()] = v.strip().strip('"').strip("'")
-    for k in list(values):
-        if k in os.environ:
-            values[k] = os.environ[k]
+    for k, v in os.environ.items():               # real environment variables win, also for keys not in .env
+        if k in values or k.startswith(_ENV_PREFIXES):
+            values[k] = v
     return values
+
+
+_ENV_PREFIXES = ("LLM_", "VLLM_", "GROQ_", "TRAINER", "REMOTE_", "QUEUE_", "TRAIN_PYTHON", "MOON_TUNE_",
+                 "AVAILABLE_VRAM")
 
 
 @dataclass

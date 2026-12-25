@@ -68,9 +68,15 @@ class FakeLLM:
         return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg, finish_reason="tool_calls")], usage=usage)
 
 
+TEST_ENV = {"LLM_PROVIDER": "vllm", "VLLM_BASE_URL": "http://test.invalid/v1", "VLLM_API_KEY": "test",
+            "VLLM_MODEL": "test-model", "TRAINER": "local"}
+
+
 @pytest.fixture
 def env(monkeypatch):
     monkeypatch.setattr(orch.Trainer, "run", fake_train)
+    # Independent of this machine's .env: no LLM key needed, and never the remote/queue trainer.
+    monkeypatch.setattr(orch, "load_env", lambda *a, **k: dict(TEST_ENV))
 
 
 def run_arm(tmp_path, monkeypatch, arm, answers=(), max_trials=8, warmup=4):
