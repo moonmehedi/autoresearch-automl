@@ -9,3 +9,5 @@
    (Linux) only serves vLLM. Find out which one you are on (`nvidia-smi`, `uname -r` contains "WSL" on the
    trainer). Follow `../CLAUDE.md` (who may edit what) and talk through `../COMMUNICATE_*.md`.
 7. Never put API keys, the server key or personal details in tracked files.
+
+
