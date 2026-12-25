@@ -12,7 +12,7 @@ This repo is worked on by **two Claude sessions on two PCs**. Find out which one
 
 ## Read before doing anything
 
-1. `git pull`
+1. `git branch --show-current` must print `prompt-engineering` (if not, see `SHARED_CONTEXT.md` section 0), then `git pull`
 2. `README.md` (what the project is), then `SHARED_CONTEXT.md` (facts and rules both PCs share)
 3. Your inbox file (table above), newest message at the bottom
 4. Inside `moon-tune/`: `moon-tune/CLAUDE.md` and `moon-tune/SHARED_CONTEXT.md` (decisions M1...)

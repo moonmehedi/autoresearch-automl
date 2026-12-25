@@ -4,6 +4,25 @@ Facts and rules that the Claude sessions on **both** PCs must know. Project deci
 `moon-tune/SHARED_CONTEXT.md` (M1...) and `autoresearch-automl/SHARED_CONTEXT.md` (D1...). Only the vLLM PC
 edits this file (see `CLAUDE.md`). Last updated 2026-12-25.
 
+## 0. Branch: work on `prompt-engineering`, not `main`
+
+All current work (this layout with `autoresearch-automl/` and `moon-tune/` side by side, the communication files,
+Moon-Tune) is on branch **`prompt-engineering`**. `main` still has the old layout without Moon-Tune.
+
+```bash
+git branch --show-current          # must print: prompt-engineering
+# if it prints main (or anything else):
+git fetch origin
+git checkout prompt-engineering    # creates the local branch from origin/prompt-engineering if needed
+git pull
+```
+
+A fresh clone goes straight to the right branch:
+`gh repo clone moonmehedi/autoresearch-automl ~/auto_research -- -b prompt-engineering`
+
+If `git status` shows local changes, do not discard them to switch branches: report it first (NanoChat PC: in
+`COMMUNICATE_VLLM_PC.md`).
+
 ## 1. Methodology (what we are testing and how)
 
 * **Hypothesis:** an LLM needs the base model's training dynamics, not only final scores, to choose good
