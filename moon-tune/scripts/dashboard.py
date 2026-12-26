@@ -396,7 +396,7 @@ function render(){
    <div class="tiny">step ${L.step??'-'} &middot; training loss ${f(L.loss,3)}</div>`:''}
    <div style="margin-top:8px"><b>vLLM PC (agents):</b> ${L.agents||'-'}</div>
    <div class="tiny" style="margin-top:4px">A trial: start-up and compile (~30-60 s) &rarr; 5:00 training &rarr; evaluation (~20 s) &rarr; upload. Too-big models stop with out-of-memory in seconds.</div></div>`;
-  document.getElementById('top').innerHTML=live+gpuCard('NanoChat PC (HCPC): training GPU',rem,wk)+gpuCard('vLLM PC (this PC): LLM GPU',s.local_gpu,lk)
+  document.getElementById('top').innerHTML=live+gpuCard('NanoChat PC: training GPU',rem,wk)+gpuCard('vLLM PC (this PC): LLM GPU',s.local_gpu,lk)
     +`<div class="card"><h2>Plan and progress</h2><div>${plan}</div><div style="margin-top:8px">${chart(s.runs)}</div></div>`;
   document.getElementById('runs').innerHTML=s.runs.map(runCard).join('');
 }
