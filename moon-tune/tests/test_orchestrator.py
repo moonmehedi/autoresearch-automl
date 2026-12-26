@@ -50,7 +50,7 @@ class FakeLLM:
                                               "print(steps(int(trials.trial_id.iloc[-1]))['smooth_loss'].iloc[-1])"}),
                       ("write_notes", {"file": "findings", "mode": "append",
                                        "text": f"- fake finding after {len(messages)} messages"}),
-                      ("finish_analysis", {"summary": "MATRIX_LR near 0.04 looks best (fake)."})]
+                      ("finish_analysis", {"summary": "MATRIX_LR near 0.04 looks best (fake). " + "evidence line. " * 25})]
         else:
             ans = self.current
             script = [("query_trials", {"sort_by": "val_bpb", "limit": 3})]

@@ -32,18 +32,31 @@ class Analyst:
         self.system = prompts.analyst_system(gpu_line)
         self.max_tool_calls = max_tool_calls
 
-    def run(self, new_ids: list[int], next_trial: int, budget_h: float, log_path: Path) -> SessionResult:
-        df = self.store.trials()
-        brief = prompts.analyst_brief(df, new_ids, self.toolbox.t_read_notes("both"), next_trial, budget_h)
-        final = _schema_final("finish_analysis", "End the session with a summary for the Strategist (as long as needed).",
-                              {"summary": {"type": "string"}}, ["summary"])
+    MIN_SUMMARY_CHARS = 300
 
-        def check(args):
+    def run(self, new_ids: list[int], next_trial: int, budget_h: float, log_path: Path,
+            prev_summary: str = "") -> SessionResult:
+        df = self.store.trials()
+        brief = prompts.analyst_brief(df, new_ids, self.toolbox.t_read_notes("both"), next_trial, budget_h,
+                                      prev_summary)
+        final = _schema_final("finish_analysis", "End the session with a summary for the Strategist (as long as needed). "
+                              "It replaces your previous summary, so it must be complete.",
+                              {"summary": {"type": "string"}}, ["summary"])
+        findings = self.notes.path("findings")
+        before = findings.read_text()
+
+        def check(args):                     # M23: no placeholder summaries; findings.md is the Analyst's memory
             s = (args.get("summary") or "").strip()
-            return None if s else "summary is empty."
+            if len(s) < self.MIN_SUMMARY_CHARS:
+                return (f"summary has {len(s)} characters: write the complete summary (what is known with evidence, "
+                        f"what is uncertain, what to try or avoid next).")
+            if findings.read_text() == before:
+                return "notes/findings.md was not updated in this session: call write_notes(file='findings') first."
+            return None
 
         session = AgentSession(self.llm, self.system, self.toolbox.schemas() + [final], self.toolbox.call,
-                               {"finish_analysis": check}, self.max_tool_calls, log_path)
+                               {"finish_analysis": check}, self.max_tool_calls, log_path,
+                               forced_extra=("write_notes",))
         return session.run(brief)            # code + output of every run_python call are in the log
 
 

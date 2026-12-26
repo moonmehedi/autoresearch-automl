@@ -170,7 +170,7 @@ class Orchestrator:
         if not new_ids:
             return {"skipped": "nothing new"}
         log = self.run_dir / "agent_logs" / f"trial_{trial_id:04d}_analyst.json"
-        res = analyst.run(new_ids, trial_id, self.cfg.hours, log)
+        res = analyst.run(new_ids, trial_id, self.cfg.hours, log, self.state.get("analyst_summary", ""))
         if res.final_args and res.final_args.get("summary"):
             self.state["analyst_summary"] = res.final_args["summary"].strip()
             self.state["last_analyzed"] = max(new_ids)

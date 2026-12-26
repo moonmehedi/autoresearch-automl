@@ -150,6 +150,20 @@ trials: step 0 10-12 s, later steps <= 1.1 s, largest gap 1.35 s, evaluation ~20
 fast OOMs, so CMA-ES and the agents treat both alike. Trials 0-6 were not affected (they finished or OOMed fast),
 so Arm C was not restarted; trial 7 was put back in the queue and retrained under the watchdog.
 
+**M23 (2026-12-26). Analyst sessions must end with a real summary and an updated findings.md.** The first
+Analyst session (before trial 10) was good (14 tool calls, its own memory model fitted in run_python, a 2.8k
+summary). The next two hit the 14-call limit, were forced into `finish_analysis` without being told why, and
+submitted "placeholder" and a 114-character opening line as their summary. Since the Analyst never wrote
+findings.md (only the Strategist wrote the scratchpad), its knowledge was lost and the Strategist of trial 13
+would have received "placeholder". Fixes (`agents/llm.py`, `agents/roles.py`, `agents/prompts.py`):
+the model sees "N tool call(s) left" in the last 3 tool results, and a message when the limit is reached; then it
+may still call write_notes before its final call; `finish_analysis` is refused if the summary is under 300
+characters or findings.md was not updated in the session; the Analyst's brief now shows its previous summary;
+a hard stop at limit + 8 calls. Arm C was paused before trial 13 (no Strategist session used a bad summary),
+`state.json` was reset to the trial-10 session's summary with `last_analyzed` = 9, so the next session studies
+trials 10-12 again. Trials themselves were not touched; Arm C resumes (its trials 10-12 had one good Strategist
+session and CMA-ES trials, unaffected by the bug).
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two

@@ -186,7 +186,8 @@ def source_record(df: pd.DataFrame) -> str:
     return "Record by source:\n" + "\n".join(rows)
 
 
-def analyst_brief(df: pd.DataFrame, new_ids: list[int], notes_text: str, next_trial: int, budget_h: float) -> str:
+def analyst_brief(df: pd.DataFrame, new_ids: list[int], notes_text: str, next_trial: int, budget_h: float,
+                  prev_summary: str = "") -> str:
     new = df[df["trial_id"].isin(new_ids)]
     new_lines = "\n".join(trial_line(r) for _, r in new.iterrows()) or "(none)"
     return f"""{status_line(df, next_trial, budget_h)}
@@ -201,7 +202,11 @@ NEW SINCE YOUR LAST SESSION: trials {', '.join(map(str, new_ids))}
 CURRENT NOTES
 {notes_text}
 
-Study the new trial(s) against the earlier ones, update the notes, then call finish_analysis."""
+YOUR PREVIOUS SUMMARY (what the Strategist got last time)
+{prev_summary.strip() or "(none yet)"}
+
+Study the new trial(s) against the earlier ones, update the notes (findings.md at least), then call
+finish_analysis with a complete summary: it replaces the previous one."""
 
 
 def strategist_brief(df: pd.DataFrame, next_trial: int, budget_h: float, cma_candidate: dict, cma_state: dict,

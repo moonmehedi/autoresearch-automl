@@ -34,7 +34,7 @@ class SessionResult:
 class AgentSession:
     def __init__(self, llm: LLMSettings, system: str, tools: list[dict], dispatch: Callable[[str, dict], str],
                  final_tools: dict[str, Callable[[dict], str | None]], max_tool_calls: int, log_path: Path,
-                 client=None):
+                 client=None, forced_extra: tuple[str, ...] = ()):
         """final_tools: name -> validator(args) returning None if valid, else an error message for the model."""
         self.llm = llm
         self.system = system
@@ -42,6 +42,7 @@ class AgentSession:
         self.dispatch = dispatch
         self.final_tools = final_tools
         self.max_tool_calls = max_tool_calls
+        self.forced_extra = tuple(forced_extra)
         self.log_path = Path(log_path)
         self._client = client
 
@@ -59,13 +60,26 @@ class AgentSession:
         messages = [{"role": "system", "content": self.system}, {"role": "user", "content": brief}]
         res.transcript = messages
         nudges = 0
+        told_forced = False
         try:
             while True:
                 forced = res.n_tool_calls >= self.max_tool_calls
+                if res.n_tool_calls > self.max_tool_calls + 8:
+                    res.error = "tool-call limit exceeded without an accepted final call"
+                    break
+                if forced and not told_forced:
+                    told_forced = True                      # M23: a silent forced call produced "placeholder" summaries
+                    finals = " or ".join(self.final_tools)
+                    extra = (" You may still call " + ", ".join(self.forced_extra) + " first if needed."
+                             if self.forced_extra else "")
+                    messages.append({"role": "user", "content": f"You have used all {self.max_tool_calls} tool calls of "
+                                     f"this session. No more analysis now.{extra} Then call {finals} with your COMPLETE "
+                                     f"result: it is all that the next step receives, so write it out in full."})
                 if forced:
-                    tools = [t for t in self.tools if t["function"]["name"] in self.final_tools]
+                    allowed = set(self.final_tools) | set(self.forced_extra)
+                    tools = [t for t in self.tools if t["function"]["name"] in allowed]
                     choice = ({"type": "function", "function": {"name": next(iter(self.final_tools))}}
-                              if len(self.final_tools) == 1 else "required")
+                              if len(allowed) == 1 else "required")
                 else:
                     tools, choice = self.tools, "auto"
                 msg, usage, meta = self._complete(messages, tools, choice)
@@ -110,6 +124,9 @@ class AgentSession:
                     t0 = time.time()
                     out = self.dispatch(name, args)
                     res.n_tool_calls += 1
+                    left = self.max_tool_calls - res.n_tool_calls
+                    if 0 <= left <= 3:
+                        out = f"{out}\n[{left} tool call(s) left in this session; then you must finish]"
                     m = _tool_msg(call, out)
                     m["_meta"] = {"seconds": round(time.time() - t0, 2)}
                     messages.append(m)
