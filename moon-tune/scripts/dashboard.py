@@ -168,9 +168,9 @@ def run_info(arm: str) -> dict:
     wall = sum(r.get("wall_seconds") or 0 for r in rec) + agent["agent_seconds"]
     rate = (wall / 3600) / used if used > 0 else None          # wall hours per budget hour
     findings = run / "notes" / "findings.md"
-    last = [{k: r.get(k) for k in ("trial_id", "source", "status", "val_bpb", "num_steps", "peak_vram_gb", "reason")}
-            | {"depth": r["config"].get("DEPTH"), "free_gb": (r.get("machine") or {}).get("gpu_free_at_start_gb"),
-               "prio": (r.get("machine") or {}).get("priority_gpu_high")} for r in rec[-12:]]
+    last = [{k: r.get(k) for k in ("trial_id", "source", "status", "val_bpb", "num_steps", "peak_vram_gb", "reason",
+                                   "tok_per_sec", "wall_seconds")}
+            | {"free_gb": (r.get("machine") or {}).get("gpu_free_at_start_gb"), "cfg": r["config"]} for r in rec]
     return {"arm": arm, "exists": run.exists(), "done": (run / "DONE").exists(), "running": (run / "supervisor.pid").exists(),
             "trials": len(rec), "budget_h": round(used, 2), "best": best["val_bpb"] if best else None,
             "best_trial": best["trial_id"] if best else None, "statuses": statuses, "sources": sources,
@@ -315,7 +315,7 @@ pre{white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;backgroun
 <h1>Moon-Tune monitoring board</h1><div class="sub" id="sub">loading...</div>
 <div id="alerts"></div>
 <div class="grid" id="top"></div>
-<div class="grid" id="runs" style="margin-top:12px"></div>
+<div id="runs" style="margin-top:12px;display:grid;gap:12px"></div>
 <script>
 const f=(x,d=4)=>x==null?'-':(typeof x=='number'?x.toFixed(d):x);
 const dur=s=>s==null?'-':(s<90?s+' s':(s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h'));
@@ -343,22 +343,45 @@ function chart(runs){
     s+=`<path d="${d}" fill="none" stroke="${cols[r.arm]}" stroke-width="2"/><text x="${X(r.curve.at(-1)[0])+4}" y="${Y(r.curve.at(-1)[1])}" font-size="11" fill="${cols[r.arm]}">${r.label}</text>`; });
   return s+'</svg><div class="tiny">best val_bpb so far (lower = better) vs. training budget used</div>';
 }
+const HP=[['DEPTH','depth'],['ASPECT_RATIO','aspect'],['HEAD_DIM','head_dim'],['WINDOW_PATTERN','window'],
+  ['TOTAL_BATCH_SIZE','total_batch'],['DEVICE_BATCH_SIZE','dev_batch'],['MATRIX_LR','matrix_lr'],['EMBEDDING_LR','emb_lr'],
+  ['UNEMBEDDING_LR','unemb_lr'],['SCALAR_LR','scalar_lr'],['WEIGHT_DECAY','wd'],['WARMUP_RATIO','warmup'],
+  ['WARMDOWN_RATIO','warmdown'],['FINAL_LR_FRAC','final_lr']];
+const SORT={};
+function cell(v){ if(v==null) return '-'; if(typeof v!='number') return v; if(Number.isInteger(v)) return v>=65536?(v/1024)+'k':v; return Math.abs(v)<0.01?v.toExponential(2):v.toFixed(4).replace(/0+$/,'').replace(/\.$/,''); }
+function trialTable(r){
+  const key=SORT[r.arm]||['trial_id',1]; let t=[...r.last];
+  const get=(x,k)=>k.startsWith('cfg.')?x.cfg[k.slice(4)]:x[k];
+  t.sort((a,b)=>{const A=get(a,key[0]),B=get(b,key[0]); if(A==null) return 1; if(B==null) return -1; return (A>B?1:A<B?-1:0)*key[1];});
+  const cols=[['trial_id','#'],['source','source'],['status','status'],['val_bpb','val_bpb'],['num_steps','steps'],['peak_vram_gb','VRAM GB'],['free_gb','GPU free at start'],...HP.map(h=>['cfg.'+h[0],h[1]])];
+  const head=cols.map(c=>`<th style="cursor:pointer;white-space:nowrap" onclick="sortBy('${r.arm}','${c[0]}')">${c[1]}${key[0]==c[0]?(key[1]>0?' &#9650;':' &#9660;'):''}</th>`).join('');
+  const body=t.map(x=>{const bg=x.trial_id===r.best_trial?'#e8f5e9':(x.status!='ok'?'#fdecea':'');
+    return `<tr style="background:${bg}"><td>${x.trial_id}</td><td>${x.source}</td><td class="${x.status=='ok'?'ok':'bad'}">${x.status}</td><td>${f(x.val_bpb)}</td><td>${f(x.num_steps,0)}</td><td>${f(x.peak_vram_gb,1)}</td><td>${f(x.free_gb,1)}</td>${HP.map(h=>`<td>${cell(x.cfg[h[0]])}</td>`).join('')}</tr>`;}).join('');
+  return `<div style="overflow:auto;max-height:420px;margin-top:6px"><table style="font-size:12px;white-space:nowrap"><tr>${head}</tr>${body}</table></div>
+   <div class="tiny">all ${t.length} trials &middot; click a column to sort &middot; green = best, red = failed (oom = model did not fit in GPU memory)</div>`;
+}
+function sortBy(arm,k){ const c=SORT[arm]; SORT[arm]=[k, c&&c[0]==k?-c[1]:(k=='val_bpb'||k=='trial_id'?1:-1)]; render(); }
+let LAST=null;
 function runCard(r){
   const st=r.done?'<span class="ok">done</span>':(r.running?'<span class="warn">running</span>':(r.exists?'stopped':'<span class="tiny">waiting in plan</span>'));
   const stat=Object.entries(r.statuses).map(([k,v])=>`<span class="pill">${k} ${v}</span>`).join('');
   const src=Object.entries(r.sources).map(([k,v])=>`<span class="pill">${k} ${v}</span>`).join('');
   const a=r.agent; const cur=r.current?`<div>Now: <b>${r.current.trial}</b> ${r.current.state} ${r.current.since_s!=null?'('+dur(r.current.since_s)+')':''}</div>`:'';
-  const rows=r.last.map(t=>`<tr><td>${t.trial_id}</td><td>${t.source}</td><td class="${t.status=='ok'?'ok':'bad'}">${t.status}</td><td>${f(t.val_bpb)}</td><td>${t.depth}</td><td>${f(t.num_steps,0)}</td><td>${f(t.peak_vram_gb,1)}</td><td>${f(t.free_gb,1)}</td></tr>`).join('');
+  const rows=trialTable(r);
   return `<div class="card"><h2>${r.label} (${r.arm}, seed 0): ${st}</h2>
-  <div>Trials <b>${r.trials}</b> &middot; budget <b>${r.budget_h}</b> / 10 h &middot; best <b>${f(r.best)}</b> (trial ${f(r.best_trial)}) ${r.eta_h!=null?'&middot; ~'+r.eta_h+' h left':''}</div>
+  <div>Trials <b>${r.trials}</b> &middot; budget <b>${r.budget_h}</b> / 10 h &middot; best <b>${f(r.best)}</b> (trial ${r.best_trial??"-"}) ${r.eta_h!=null?'&middot; ~'+r.eta_h+' h left':''}</div>
   <div class="bar"><div class="seg ours" style="left:0;width:${Math.min(100,r.budget_h*10)}%"></div></div>${cur}
   <div class="tiny">status: ${stat||'-'} &nbsp; source: ${src||'-'}</div>
   ${r.arm!='cma_es'?`<div class="tiny">agents: Analyst ${a.analyst_sessions} sessions, Strategist ${a.strategist_sessions}; ${a.tool_calls} tool calls, ${a.run_python} run_python, ${a.notes_writes} note writes, ${(a.prompt_tokens/1e6).toFixed(2)} M prompt tokens, ${dur(Math.round(a.agent_seconds))} agent time, ${a.errors} errors</div>`:''}
-  <table><tr><th>#</th><th>source</th><th>status</th><th>val_bpb</th><th>depth</th><th>steps</th><th>VRAM GB</th><th>GPU free at start</th></tr>${rows}</table>
+  ${rows}
   ${r.findings?`<details><summary class="tiny">Analyst findings.md</summary><pre>${r.findings.replace(/</g,'&lt;')}</pre></details>`:''}</div>`;
 }
 async function tick(){
   let s; try{ s=await (await fetch('/api/status')).json(); }catch(e){ document.getElementById('sub').textContent='board server not reachable'; return; }
+  LAST=s; render();
+}
+function render(){
+  const s=LAST; if(!s) return;
   document.getElementById('sub').textContent=`updated ${s.time} · NanoChat PC data ${s.remote_age_s}s old · disk free here ${s.disk_free_gb} GB · supervisor ${s.supervisor?'active':'NOT active'}`;
   document.getElementById('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="alert">&#9888; ${a}</div>`).join(''):'<div class="good">&#10003; no alerts</div>';
   const w=s.worker||{}, rem=s.remote||{};
