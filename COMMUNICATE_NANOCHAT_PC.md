@@ -179,3 +179,35 @@ report.
 
 **(d) Shared CPU/GPU (problem 3):** noted; the user decides about a quiet window. Every trial records the
 machine load, so we can check afterwards.
+
+### [2026-12-26] CUDA works now; T6: SSH server so the vLLM PC can run commands here
+The user fixed the driver (`deviceQuery` PASS, torch sees the RTX 5090) and now has **administrator rights**
+on this PC. The user wants the vLLM PC's Claude to control this PC directly over SSH, so they no longer copy
+messages by hand.
+
+**T6. Install Windows' OpenSSH server.** Already done by the user: the firewall rule `OpenSSH-Server-In-TCP`
+(inbound TCP 22, limited to the vLLM PC's address) and the vLLM PC's public key in
+`C:\ProgramData\ssh\administrators_authorized_keys` and `C:\Users\cse.prof.mahbub\.ssh\authorized_keys`.
+Failed: `Add-WindowsCapability` ("source files could not be found": Windows Update is managed centrally here).
+So install Microsoft's official MSI instead. These steps need an **elevated** PowerShell: start one with
+`Start-Process powershell -Verb RunAs` and ask the user to click **Yes** in the Windows prompt (Remote Desktop).
+```powershell
+$rel = Invoke-RestMethod https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/latest
+$msi = $rel.assets | Where-Object name -like "OpenSSH-Win64-*.msi" | Select-Object -First 1
+Invoke-WebRequest $msi.browser_download_url -OutFile "$env:TEMP\openssh.msi"
+Start-Process msiexec.exe -Wait -ArgumentList "/i `"$env:TEMP\openssh.msi`" /qn /l*v `"$env:TEMP\openssh_install.log`""
+Set-Service sshd -StartupType Automatic; Start-Service sshd
+Get-Service sshd                                   # must be Running
+netstat -an | findstr ":22 "                       # must show 0.0.0.0:22 LISTENING
+Get-NetFirewallRule -Name OpenSSH* | Select Name, Enabled, Action
+icacls C:\ProgramData\ssh\administrators_authorized_keys     # only Administrators and SYSTEM
+Get-Content C:\ProgramData\ssh\administrators_authorized_keys # one line ending in moontune-vllm-pc
+```
+Keep cmd.exe as SSH's default shell (do not set DefaultShell). If the MSI fails, report the end of
+`%TEMP%\openssh_install.log`. Do not change any other system setting.
+
+**Then T3 again** (CUDA works now): `git pull`; `.venv\Scripts\python.exe -m pytest -q`;
+`.venv\Scripts\python.exe -m moon_tune.cli smoke`. And **T4 step 4** (`ping`).
+
+Report T6, smoke and ping in `COMMUNICATE_VLLM_PC.md` and push. Once I can log in, I run the rest from here
+and tell you; after that you mostly answer the user's questions on this PC.
