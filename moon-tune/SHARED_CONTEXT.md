@@ -123,6 +123,15 @@ files keep their caps of 12,000 / 8,000 characters). (3) Run order (user's choic
 NanoChat PC's RTX 5090; Arm A afterwards. The user wants Arm A on the vLLM PC; caution: a fixed 300 s budget
 makes val_bpb GPU-dependent, so A on another GPU is not directly comparable with C/D (decide before A).
 
+**M20 (2026-12-26). GPU-memory guard; Arm C restarted from scratch.** On Windows the driver moves GPU memory
+overflow into system RAM instead of failing: Arm C's trial 1 (depth 20) did 0 steps in 15 min with 11.5 GB
+"shared GPU memory". Such trials would burn up to 30 min of budget each instead of failing with out-of-memory in
+seconds as on Linux. Now every trial starts through `nanochat/gpu_guard.py`, which caps PyTorch's allocator at
+the memory free at trial start minus 0.75 GB (tested on the RTX 5090: OOM at 29 GB after 0.3 s). `train.py` is
+unchanged; `gpu_guard.py` is in the code-hash check; each trial records `gpu_cap_gb` and `gpu_free_at_start_gb`.
+The aborted Arm C (only the baseline trial) was discarded and restarted with the guard. Arm A runs on the
+NanoChat PC too (user's choice), after D: chain C -> D -> A.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two
