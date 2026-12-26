@@ -187,7 +187,7 @@ messages by hand.
 
 **T6. Install Windows' OpenSSH server.** Already done by the user: the firewall rule `OpenSSH-Server-In-TCP`
 (inbound TCP 22, limited to the vLLM PC's address) and the vLLM PC's public key in
-`C:\ProgramData\ssh\administrators_authorized_keys` and `C:\Users\cse.prof.mahbub\.ssh\authorized_keys`.
+`C:\ProgramData\ssh\administrators_authorized_keys` and `C:\Users\<windows-user>\.ssh\authorized_keys`.
 Failed: `Add-WindowsCapability` ("source files could not be found": Windows Update is managed centrally here).
 So install Microsoft's official MSI instead. These steps need an **elevated** PowerShell: start one with
 `Start-Process powershell -Verb RunAs` and ask the user to click **Yes** in the Windows prompt (Remote Desktop).

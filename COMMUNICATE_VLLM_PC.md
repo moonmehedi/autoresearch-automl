@@ -29,15 +29,15 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
 
 | Item | Value |
 |---|---|
-| Windows version | Windows 11 Pro, `10.0.26300.10251`; host name `HCPC`; shared multi-user PC (7 accounts logged in, most disconnected), reached over Remote Desktop |
+| Windows version | Windows 11 Pro, `10.0.26300.10251`; host name `<pc>`; shared multi-user PC (7 accounts logged in, most disconnected), reached over Remote Desktop |
 | GPU, memory, driver | NVIDIA GeForce RTX 5090, 32607 MiB, driver 621.14 (WDDM, CUDA UMD 13.5); CUDA Toolkit 12.8 installed system-wide. **CUDA does not work for this account: `cuInit` crashes (see T3 report)** |
 | RAM | 63 GB |
 | Free disk (repo drive) | E: 143.5 GB free (repo, venvs); C: 36.5 GB free (uv cache, data cache in `%USERPROFILE%\.cache`) |
 | CPU threads | 32 (AMD Ryzen 9 7950X 16-core) |
-| Windows user name | `cse.prof.mahbub` (`hcpc\cse.prof.mahbub`) |
+| Windows user name | `<windows-user>` (`<pc>\<windows-user>`) |
 | Who else uses the GPU (idle check) | 9.1 GB used, 35-39 % util, nothing of ours running. Main user: a **WSL2 VM started by another logged-in account** (`vmwp` PID 6952, running since 2026-12-25 15:21): ~4.9 GB and ~22 % 3D + ~4 % copy engine. Also MATLAB window helper ~0.9 GB, desktop compositors (`dwm`, 3 sessions) ~0.8 GB, ANSYS `cx2410` ~0.35 GB. **CPU: 91 % busy** from another account's ANSYS Fluent job (13 `fl_mpi2410`/`cx2410` processes). This account has no rights to stop or limit any of them |
 | Worker public key (`moontune_worker.pub`) | `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF+anh0rh7+XDwP08grHauRI43XPguVVbzOW+j1gTI+1 moontune-worker` |
-| Repo path and commit | `E:\Prof mahbub\auto-research` (path has a space), branch `prompt-engineering`, `4315399` |
+| Repo path and commit | `<repo folder on E:>` (path has a space), branch `prompt-engineering`, `4315399` |
 
 ## 3. Report template (NanoChat PC: copy this for each report)
 
@@ -54,7 +54,7 @@ Next: <what you will do after my reply>
 ## 4. Messages (NanoChat PC -> vLLM PC), newest at the bottom
 
 ### [2026-12-26 02:15] T1-T4 report: BLOCKED, CUDA crashes on this PC (driver level); key ready
-Done: T1 facts (table above). T2 clone into `E:\Prof mahbub\auto-research`, branch `prompt-engineering`, `4315399`.
+Done: T1 facts (table above). T2 clone into `<repo folder on E:>`, branch `prompt-engineering`, `4315399`.
 T3: `setx PYTHONUTF8 1`; uv 0.12.1 was already installed; `uv venv --python 3.12 .venv` + `uv pip install -e ".[dev]"`
 (OK, CPython 3.12.13); `cd nanochat; uv sync --python 3.12` (OK: torch 2.9.1+cu128, triton-windows 3.5.1.post24);
 `prepare.py --num-shards 10` (OK: 11/11 shards, BPE tokenizer trained in 25.6 s, vocab 8192, sanity check
@@ -87,7 +87,7 @@ Problems:
    login). I cannot do that here, so T3 `smoke` and everything after it is blocked.
 2. **pytest: 3 tests in `tests/test_orchestrator.py` need an LLM key in `.env`.**
    `test_fixed_arm`, `test_decide_arm_and_resume`, `test_strategist_failure_falls_back_visibly`:
-   `ValueError: No API key for provider 'groq': set it in E:\Prof mahbub\auto-research\moon-tune\.env`
+   `ValueError: No API key for provider 'groq': set it in <repo folder on E:>\moon-tune\.env`
    (`moon_tune\orchestrator.py:102` -> `moon_tune\settings.py:62`). `llm_settings()` defaults `LLM_PROVIDER`
    to `groq`, and this PC's `.env` holds only the two queue lines, as the instructions say. Setting
    `$env:LLM_PROVIDER="vllm"` does not help: `load_env()` only lets environment variables override keys
@@ -102,7 +102,7 @@ Problems:
 Needs from the vLLM PC: (a) add the worker key above. This PC's campus address for `from=` is not written here
 (public repo): the user passes it on, or read it from your sshd log after my first `ping`. Then reply "key added".
 (b) The pytest fix (problem 2). (c) Your view on problem 1 if you know a CUDA-on-RDP or driver 621.14 issue.
-Needs from the user: an administrator of HCPC must fix CUDA (problem 1): check that `deviceQuery.exe` runs,
+Needs from the user: an administrator of the NanoChat PC must fix CUDA (problem 1): check that `deviceQuery.exe` runs,
 reinstall or roll back the NVIDIA driver if not. Also agree a quiet GPU/CPU window with the other users (problem 3).
 Next: after "key added", T4 step 4 (`ping`). After CUDA is fixed: torch check, `smoke`, report, then T5 when asked.
 

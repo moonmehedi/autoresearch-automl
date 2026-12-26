@@ -163,7 +163,7 @@ NanoChat PC too (user's choice), after D: chain C -> D -> A.
   closed. So it becomes a pull worker (M17). It showed 8.9 GB / 47 % GPU use with nothing of ours running: to
   be explained before Arm A. Next: its Claude does T1-T4, I add its key, it starts `worker-loop`, then preflight.
 
-* 2026-12-26: NanoChat PC (HCPC) set up and controlled over SSH from the vLLM PC (the user got admin; OpenSSH
+* 2026-12-26: NanoChat PC set up and controlled over SSH from the vLLM PC (the user got admin; OpenSSH
   from Microsoft's MSI; firewall only from the vLLM PC). CUDA needed driver 576.88 (621.14 crashed in cuInit).
   Worker runs as scheduled task `moontune-worker` (S4U, at startup, restarts on failure; log
   `data\worker\worker.log` there); this PC has `TRAINER=queue`.

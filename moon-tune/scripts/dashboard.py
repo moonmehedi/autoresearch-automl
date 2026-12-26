@@ -1,0 +1,318 @@
+"""Live monitoring board for the Moon-Tune experiment (both PCs). Standard library only.
+
+    .venv/bin/python scripts/dashboard.py            then open http://127.0.0.1:8765
+    (options: --port 8765 --host 127.0.0.1)
+
+Shows: both GPUs (memory per process, utilisation, who uses them), the training worker, every run's progress
+(trials, budget, best, failures, sources, agent activity), the current trial, a best-so-far chart, the run plan
+C -> D -> A with time estimates, alerts, the LLM server and disk. Refreshes every 15 s; the NanoChat PC is
+queried over SSH every 30 s.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+DATA = REPO / "data"
+RUNS = DATA / "runs"
+PLAN = [("agent_fixed", "Arm C"), ("agent_decide", "Arm D"), ("cma_es", "Arm A")]
+REMOTE_PS = "moontune_board.ps1"          # in the SSH user's home folder on the NanoChat PC
+PS = r"""
+$o = @{}
+$g = (nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits) -split ','
+$o.name=$g[0].Trim(); $o.used_mb=[int]$g[1]; $o.total_mb=[int]$g[2]; $o.util=[int]$g[3]; $o.temp=[int]$g[4]; $o.power=[double]$g[5]
+$m = Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty CounterSamples | Where-Object CookedValue -gt 150MB
+$u = Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty CounterSamples
+$procs = @()
+foreach ($s in $m) { if ($s.InstanceName -match 'pid_(\d+)') { $k=[int]$matches[1]; $p = Get-CimInstance Win32_Process -Filter "ProcessId=$k" -ErrorAction SilentlyContinue
+  $own = '?'; if ($p) { try { $own = (Invoke-CimMethod -InputObject $p -MethodName GetOwner).User } catch {} }
+  $ut = ($u | Where-Object { $_.InstanceName -match "pid_$k" } | Measure-Object CookedValue -Sum).Sum
+  $ours = $false; if ($p -and ($p.CommandLine -like '*gpu_guard*' -or $p.CommandLine -like '*moon-tune*' -or $p.CommandLine -like '*moon_tune*')) { $ours = $true }
+  $procs += @{pid=$k; name=$(if ($p) {$p.Name} else {'?'}); user=$own; mem_gb=[math]::Round($s.CookedValue/1GB,2); util=[math]::Round($ut,0); ours=$ours} } }
+$o.procs = $procs
+$os = Get-CimInstance Win32_OperatingSystem
+$o.ram_free_gb=[math]::Round($os.FreePhysicalMemory/1MB,1); $o.ram_total_gb=[math]::Round($os.TotalVisibleMemorySize/1MB,1)
+$o.cpu = [int](Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
+$o.disk_e_gb = [int]((Get-PSDrive E).Free/1GB)
+$o.task = (Get-ScheduledTask -TaskName moontune-worker -ErrorAction SilentlyContinue).State.ToString()
+$o | ConvertTo-Json -Depth 4 -Compress
+"""
+
+STATE = {"remote": {"error": "not queried yet"}, "remote_t": 0}
+
+
+def env() -> dict:
+    out = {}
+    f = REPO / ".env"
+    if f.exists():
+        for line in f.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    return out
+
+
+def ssh_base() -> list[str]:
+    """Host and key come from the git-ignored .env (ADMIN_SSH_HOST, ADMIN_SSH_KEY): nothing personal in git."""
+    e = env()
+    return ["ssh", "-i", e.get("ADMIN_SSH_KEY", ""), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            e.get("ADMIN_SSH_HOST", "")]
+
+
+def poll_remote():
+    import tempfile
+    SSH = ssh_base()
+    if not SSH[-1]:
+        STATE["remote"] = {"error": "set ADMIN_SSH_HOST and ADMIN_SSH_KEY in moon-tune/.env"}
+        return
+    with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False) as t:
+        t.write(PS)
+    subprocess.run(["scp", "-q", "-i", SSH[2], "-o", "BatchMode=yes", t.name, f"{SSH[-1]}:{REMOTE_PS}"], timeout=60)
+    Path(t.name).unlink(missing_ok=True)
+    while True:
+        try:
+            p = subprocess.run(SSH + [f"powershell -NoProfile -ExecutionPolicy Bypass -File {REMOTE_PS}"],
+                               capture_output=True, text=True, timeout=60)
+            line = next((l for l in p.stdout.splitlines() if l.startswith("{")), None)
+            STATE["remote"] = json.loads(line) if line else {"error": (p.stderr or p.stdout)[-300:] or "no answer"}
+        except Exception as e:  # noqa: BLE001
+            STATE["remote"] = {"error": str(e)}
+        STATE["remote_t"] = time.time()
+        time.sleep(30)
+
+
+def local_gpu() -> dict:
+    try:
+        g = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=20).stdout.split(",")
+        apps = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
+                              capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
+        procs = []
+        for a in apps:
+            pid, mem = [x.strip() for x in a.split(",")]
+            ps = subprocess.run(["ps", "-o", "user=,comm=,args=", "-p", pid], capture_output=True, text=True).stdout.split(None, 2)
+            user, comm = (ps[0], ps[1]) if len(ps) >= 2 else ("?", "?")
+            procs.append({"pid": int(pid), "name": comm, "user": user, "mem_gb": round(int(mem) / 1024, 2),
+                          "ours": user == "moon" and ("VLLM" in comm or "python" in comm)})
+        return {"name": g[0].strip(), "used_mb": int(g[1]), "total_mb": int(g[2]), "util": int(g[3]), "temp": int(g[4]),
+                "power": float(g[5]), "procs": sorted(procs, key=lambda p: -p["mem_gb"])}
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
+def run_info(arm: str) -> dict:
+    run = RUNS / arm / "seed_0"
+    f = run / "trials.jsonl"
+    rec = [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
+    ok = [r for r in rec if r["status"] == "ok"]
+    best, curve, b, used = None, [], None, 0.0
+    for r in rec:
+        used += (r.get("budget_cost") or 0) / 3600
+        if r["status"] == "ok" and (b is None or r["val_bpb"] < b):
+            b = r["val_bpb"]
+        if b is not None:
+            curve.append([round(used, 3), b])
+    if ok:
+        best = min(ok, key=lambda r: r["val_bpb"])
+    statuses, sources = {}, {}
+    agent = {"analyst_sessions": 0, "strategist_sessions": 0, "tool_calls": 0, "prompt_tokens": 0,
+             "agent_seconds": 0.0, "run_python": 0, "notes_writes": 0, "errors": 0}
+    for r in rec:
+        statuses[r["status"]] = statuses.get(r["status"], 0) + 1
+        sources[r["source"]] = sources.get(r["source"], 0) + 1
+        for role, s in (r.get("agents") or {}).items():
+            if not isinstance(s, dict) or "n_tool_calls" not in s:
+                continue
+            agent[f"{role}_sessions"] = agent.get(f"{role}_sessions", 0) + 1
+            agent["tool_calls"] += s.get("n_tool_calls") or 0
+            agent["prompt_tokens"] += s.get("prompt_tokens") or 0
+            agent["agent_seconds"] += s.get("seconds") or 0
+            agent["errors"] += 1 if s.get("error") else 0
+    logs = run / "agent_logs"
+    if logs.exists():
+        for lf in logs.glob("*.json"):
+            t = lf.read_text(errors="replace")
+            agent["run_python"] += t.count('"name": "run_python"')
+            agent["notes_writes"] += t.count('"name": "write_notes"')
+    claimed = list((DATA / "queue" / "claimed").glob(f"{arm}_seed0__*.json"))
+    pending = list((DATA / "queue" / "pending").glob(f"{arm}_seed0__*.json"))
+    current = None
+    if claimed:
+        j = json.loads(claimed[0].read_text())
+        current = {"trial": j["trial"], "state": "training on worker", "since_s": round(time.time() - claimed[0].stat().st_mtime),
+                   "config": j["config"]}
+    elif pending:
+        current = {"trial": pending[0].stem.split("__")[1], "state": "waiting for worker",
+                   "since_s": round(time.time() - pending[0].stat().st_mtime)}
+    elif (run / "supervisor.pid").exists():
+        current = {"trial": f"trial_{len(rec):04d}", "state": "agents thinking / preparing", "since_s": None}
+    wall = sum(r.get("wall_seconds") or 0 for r in rec) + agent["agent_seconds"]
+    rate = (wall / 3600) / used if used > 0 else None          # wall hours per budget hour
+    findings = run / "notes" / "findings.md"
+    last = [{k: r.get(k) for k in ("trial_id", "source", "status", "val_bpb", "num_steps", "peak_vram_gb", "reason")}
+            | {"depth": r["config"].get("DEPTH"), "free_gb": (r.get("machine") or {}).get("gpu_free_at_start_gb"),
+               "prio": (r.get("machine") or {}).get("priority_gpu_high")} for r in rec[-12:]]
+    return {"arm": arm, "exists": run.exists(), "done": (run / "DONE").exists(), "running": (run / "supervisor.pid").exists(),
+            "trials": len(rec), "budget_h": round(used, 2), "best": best["val_bpb"] if best else None,
+            "best_trial": best["trial_id"] if best else None, "statuses": statuses, "sources": sources,
+            "agent": agent, "current": current, "curve": curve, "last": last[::-1],
+            "eta_h": round((10 - used) * rate, 1) if rate and not (run / "DONE").exists() else None,
+            "findings": findings.read_text()[:2500] if findings.exists() else ""}
+
+
+def llm() -> dict:
+    e = env()
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(e.get("VLLM_BASE_URL", "") + "/models",
+                                     headers={"Authorization": "Bearer " + e.get("VLLM_API_KEY", "")})
+        d = json.loads(urllib.request.urlopen(req, timeout=10).read())
+        return {"ok": True, "model": d["data"][0]["id"], "ms": round((time.time() - t0) * 1000)}
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "error": str(ex)[:200]}
+
+
+def status() -> dict:
+    runs = [run_info(a) | {"label": l} for a, l in PLAN]
+    w = DATA / "queue" / "worker.json"
+    worker = json.loads(w.read_text()) if w.exists() else {}
+    if worker:
+        worker["age_s"] = round(time.time() - worker.get("seen", 0))
+    alerts = []
+    if worker and worker["age_s"] > 1200:
+        alerts.append(f"Worker silent for {worker['age_s'] // 60} min")
+    for r in runs:
+        st = r["last"][:3]
+        if len(st) == 3 and all(x["status"] != "ok" for x in st):
+            alerts.append(f"{r['label']}: last 3 trials failed")
+        if r["current"] and r["current"].get("since_s") and r["current"]["state"] == "training on worker" and r["current"]["since_s"] > 1500:
+            alerts.append(f"{r['label']}: trial running > 25 min")
+        if r["agent"]["errors"]:
+            alerts.append(f"{r['label']}: {r['agent']['errors']} agent session(s) with errors")
+    rem = STATE["remote"]
+    for p in rem.get("procs", []) or []:
+        if not p.get("ours") and p.get("util", 0) > 20:
+            alerts.append(f"NanoChat PC: another program ({p['name']}, {p['user']}) uses {p['util']}% GPU and {p['mem_gb']} GB: trials slower/noisier")
+    l = llm()
+    if not l["ok"] and any(r["running"] and r["arm"] != "cma_es" for r in runs):
+        alerts.append("LLM server not answering (agent arm running)")
+    sup = subprocess.run(["pgrep", "-f", "moon_tune.cli start"], capture_output=True).returncode == 0
+    if not sup and not all(r["done"] for r in runs):
+        alerts.append("No run supervisor active")
+    free = shutil.disk_usage(REPO).free / 2**30
+    if free < 100:
+        alerts.append(f"Disk low: {free:.0f} GB")
+    return {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "local_gpu": local_gpu(), "remote": rem,
+            "remote_age_s": round(time.time() - STATE["remote_t"]), "worker": worker, "runs": runs, "llm": l,
+            "disk_free_gb": round(free), "supervisor": sup, "alerts": alerts}
+
+
+HTML = r"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Moon-Tune board</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:16px;background:#f6f7f9;color:#222}
+h1{font-size:20px;margin:0 0 4px} .sub{color:#666;font-size:13px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px 14px}
+.card h2{font-size:15px;margin:0 0 8px} table{border-collapse:collapse;width:100%;font-size:12.5px}
+td,th{padding:3px 6px;border-bottom:1px solid #eee;text-align:left;vertical-align:top} th{color:#555;font-weight:600}
+.bar{height:16px;background:#e9ecef;border-radius:4px;position:relative;overflow:hidden;margin:4px 0}
+.seg{height:100%;position:absolute;top:0} .ours{background:#2f6db5} .other{background:#e07b39} .tiny{font-size:12px;color:#555}
+.ok{color:#2e7d32;font-weight:600} .bad{color:#c62828;font-weight:600} .warn{color:#b26a00;font-weight:600}
+.alert{background:#fdecea;border:1px solid #f5c2c0;color:#8a1c1c;padding:6px 10px;border-radius:6px;margin:4px 0;font-size:13px}
+.good{background:#e8f5e9;border:1px solid #b9dfbb;color:#1b5e20;padding:6px 10px;border-radius:6px;font-size:13px}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eee;margin-right:4px}
+pre{white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;background:#fafafa;padding:6px;border-radius:6px}
+</style></head><body>
+<h1>Moon-Tune monitoring board</h1><div class="sub" id="sub">loading...</div>
+<div id="alerts"></div>
+<div class="grid" id="top"></div>
+<div class="grid" id="runs" style="margin-top:12px"></div>
+<script>
+const f=(x,d=4)=>x==null?'-':(typeof x=='number'?x.toFixed(d):x);
+const dur=s=>s==null?'-':(s<90?s+' s':(s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h'));
+function gpuCard(title,g,extra){
+  if(!g||g.error) return `<div class="card"><h2>${title}</h2><span class="bad">${g?g.error:'no data'}</span></div>`;
+  const tot=g.total_mb/1024; let ours=0, other=0;
+  (g.procs||[]).forEach(p=>{ if(p.ours) ours+=p.mem_gb; else other+=p.mem_gb; });
+  const used=g.used_mb/1024, unattributed=Math.max(0,used-ours-other); other+=unattributed;
+  const rows=(g.procs||[]).slice(0,8).map(p=>`<tr><td>${p.ours?'<b>ours</b>':'other'}</td><td>${p.name}</td><td>${p.user}</td><td>${p.mem_gb.toFixed(1)} GB</td><td>${p.util!=null?p.util+'%':''}</td></tr>`).join('');
+  return `<div class="card"><h2>${title}</h2><div class="tiny">${g.name} &middot; ${g.temp} &deg;C &middot; ${Math.round(g.power)} W</div>
+  <div>Memory: <b>${used.toFixed(1)}</b> / ${tot.toFixed(1)} GB &nbsp; Utilisation: <b>${g.util}%</b></div>
+  <div class="bar"><div class="seg ours" style="left:0;width:${100*ours/tot}%"></div><div class="seg other" style="left:${100*ours/tot}%;width:${100*other/tot}%"></div></div>
+  <div class="tiny"><span style="color:#2f6db5">&#9632;</span> ours ${ours.toFixed(1)} GB &nbsp; <span style="color:#e07b39">&#9632;</span> other users / system ${other.toFixed(1)} GB &nbsp; free ${(tot-used).toFixed(1)} GB</div>
+  ${extra||''}<table><tr><th></th><th>process</th><th>user</th><th>GPU mem</th><th>GPU %</th></tr>${rows}</table></div>`;
+}
+function chart(runs){
+  const cols={agent_fixed:'#C76B12',agent_decide:'#6A3D9A',cma_es:'#2E7D32'};
+  let pts=runs.flatMap(r=>r.curve.map(c=>c[1])); if(!pts.length) return '<div class="tiny">no successful trial yet</div>';
+  const lo=Math.min(...pts)-0.005, hi=Math.max(...pts)+0.005, W=520,H=200,P=40;
+  const X=h=>P+(W-P-10)*h/10, Y=v=>10+(H-30)*(v-lo)/(hi-lo);
+  let s=`<svg width="${W}" height="${H}" style="background:#fff"><line x1="${P}" y1="${H-20}" x2="${W-10}" y2="${H-20}" stroke="#999"/><line x1="${P}" y1="10" x2="${P}" y2="${H-20}" stroke="#999"/>`;
+  for(let h=0;h<=10;h+=2) s+=`<text x="${X(h)}" y="${H-5}" font-size="10" text-anchor="middle">${h}h</text>`;
+  [lo,(lo+hi)/2,hi].forEach(v=>s+=`<text x="${P-4}" y="${Y(v)+3}" font-size="10" text-anchor="end">${v.toFixed(3)}</text>`);
+  runs.forEach(r=>{ if(!r.curve.length) return; let d=r.curve.map((c,i)=>(i?'L':'M')+X(c[0])+','+Y(c[1])).join(' ');
+    s+=`<path d="${d}" fill="none" stroke="${cols[r.arm]}" stroke-width="2"/><text x="${X(r.curve.at(-1)[0])+4}" y="${Y(r.curve.at(-1)[1])}" font-size="11" fill="${cols[r.arm]}">${r.label}</text>`; });
+  return s+'</svg><div class="tiny">best val_bpb so far (lower = better) vs. training budget used</div>';
+}
+function runCard(r){
+  const st=r.done?'<span class="ok">done</span>':(r.running?'<span class="warn">running</span>':(r.exists?'stopped':'<span class="tiny">waiting in plan</span>'));
+  const stat=Object.entries(r.statuses).map(([k,v])=>`<span class="pill">${k} ${v}</span>`).join('');
+  const src=Object.entries(r.sources).map(([k,v])=>`<span class="pill">${k} ${v}</span>`).join('');
+  const a=r.agent; const cur=r.current?`<div>Now: <b>${r.current.trial}</b> ${r.current.state} ${r.current.since_s!=null?'('+dur(r.current.since_s)+')':''}</div>`:'';
+  const rows=r.last.map(t=>`<tr><td>${t.trial_id}</td><td>${t.source}</td><td class="${t.status=='ok'?'ok':'bad'}">${t.status}</td><td>${f(t.val_bpb)}</td><td>${t.depth}</td><td>${f(t.num_steps,0)}</td><td>${f(t.peak_vram_gb,1)}</td><td>${f(t.free_gb,1)}</td></tr>`).join('');
+  return `<div class="card"><h2>${r.label} (${r.arm}, seed 0): ${st}</h2>
+  <div>Trials <b>${r.trials}</b> &middot; budget <b>${r.budget_h}</b> / 10 h &middot; best <b>${f(r.best)}</b> (trial ${f(r.best_trial)}) ${r.eta_h!=null?'&middot; ~'+r.eta_h+' h left':''}</div>
+  <div class="bar"><div class="seg ours" style="left:0;width:${Math.min(100,r.budget_h*10)}%"></div></div>${cur}
+  <div class="tiny">status: ${stat||'-'} &nbsp; source: ${src||'-'}</div>
+  ${r.arm!='cma_es'?`<div class="tiny">agents: Analyst ${a.analyst_sessions} sessions, Strategist ${a.strategist_sessions}; ${a.tool_calls} tool calls, ${a.run_python} run_python, ${a.notes_writes} note writes, ${(a.prompt_tokens/1e6).toFixed(2)} M prompt tokens, ${dur(Math.round(a.agent_seconds))} agent time, ${a.errors} errors</div>`:''}
+  <table><tr><th>#</th><th>source</th><th>status</th><th>val_bpb</th><th>depth</th><th>steps</th><th>VRAM GB</th><th>GPU free at start</th></tr>${rows}</table>
+  ${r.findings?`<details><summary class="tiny">Analyst findings.md</summary><pre>${r.findings.replace(/</g,'&lt;')}</pre></details>`:''}</div>`;
+}
+async function tick(){
+  let s; try{ s=await (await fetch('/api/status')).json(); }catch(e){ document.getElementById('sub').textContent='board server not reachable'; return; }
+  document.getElementById('sub').textContent=`updated ${s.time} · NanoChat PC data ${s.remote_age_s}s old · disk free here ${s.disk_free_gb} GB · supervisor ${s.supervisor?'active':'NOT active'}`;
+  document.getElementById('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="alert">&#9888; ${a}</div>`).join(''):'<div class="good">&#10003; no alerts</div>';
+  const w=s.worker||{}, rem=s.remote||{};
+  const wk=`<div class="tiny">worker task: <b>${rem.task||'?'}</b> · last asked for work ${dur(w.age_s)} ago · RAM free ${rem.ram_free_gb}/${rem.ram_total_gb} GB · CPU ${rem.cpu}% · disk E: ${rem.disk_e_gb} GB free</div>`;
+  const l=s.llm; const lk=`<div class="tiny">LLM server: ${l.ok?'<span class="ok">up</span> '+l.model+' ('+l.ms+' ms)':'<span class="bad">down</span> '+(l.error||'')}</div>`;
+  const plan=s.runs.map(r=>`<span class="pill">${r.label}: ${r.done?'done':(r.running?'running':(r.exists?'stopped':'next'))}</span>`).join(' &rarr; ');
+  document.getElementById('top').innerHTML=gpuCard('NanoChat PC (HCPC): training GPU',rem,wk)+gpuCard('vLLM PC (this PC): LLM GPU',s.local_gpu,lk)
+    +`<div class="card"><h2>Plan and progress</h2><div>${plan}</div><div style="margin-top:8px">${chart(s.runs)}</div></div>`;
+  document.getElementById('runs').innerHTML=s.runs.map(runCard).join('');
+}
+tick(); setInterval(tick,15000);
+</script></body></html>"""
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/api/status"):
+            body, ctype = json.dumps(status()).encode(), "application/json"
+        else:
+            body, ctype = HTML.encode(), "text/html; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="127.0.0.1")
+    a = ap.parse_args()
+    threading.Thread(target=poll_remote, daemon=True).start()
+    print(f"Moon-Tune board on http://{a.host}:{a.port}")
+    ThreadingHTTPServer((a.host, a.port), H).serve_forever()
