@@ -88,6 +88,9 @@ class Trainer:
         g = re.search(r"gpu_guard: cap_gb=([0-9.]+) total_gb=([0-9.]+) free_at_start_gb=([0-9.]+)", text)
         if g:
             res.machine["gpu_cap_gb"], res.machine["gpu_total_gb"], res.machine["gpu_free_at_start_gb"] = map(float, g.groups())
+        pr = re.search(r"gpu_guard: priority cpu_high=(\d) gpu_high=(\d)", text)
+        if pr:
+            res.machine["priority_cpu_high"], res.machine["priority_gpu_high"] = int(pr.group(1)), int(pr.group(2))
         return res
 
 

@@ -13,6 +13,16 @@ import sys
 
 import torch
 
+if os.name == "nt" and os.environ.get("MOONTUNE_HIGH_PRIORITY", "1") == "1":
+    # Our training first (M21): high CPU priority class and high WDDM GPU scheduling priority for THIS process
+    # only. Other users' programs keep running; they just get the GPU after us when both want it.
+    import ctypes
+    _k32, _gdi = ctypes.windll.kernel32, ctypes.WinDLL("gdi32")
+    _h = ctypes.c_void_p(_k32.GetCurrentProcess())
+    _cpu_ok = bool(_k32.SetPriorityClass(_h, 0x80))                       # HIGH_PRIORITY_CLASS
+    _st = _gdi.D3DKMTSetProcessSchedulingPriorityClass(_h, ctypes.c_int(4)) & 0xFFFFFFFF   # D3DKMT ...HIGH
+    print(f"gpu_guard: priority cpu_high={int(_cpu_ok)} gpu_high={int(_st == 0)}", flush=True)
+
 if torch.cuda.is_available():
     free, total = torch.cuda.mem_get_info()
     margin = float(os.environ.get("MOONTUNE_GPU_MARGIN_GB", "0.75")) * 2**30
