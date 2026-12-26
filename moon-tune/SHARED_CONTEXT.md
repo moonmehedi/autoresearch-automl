@@ -146,6 +146,14 @@ The live agent test of 2026-12-25 used INT4; C and D both use FP8. Server stoppe
   closed. So it becomes a pull worker (M17). It showed 8.9 GB / 47 % GPU use with nothing of ours running: to
   be explained before Arm A. Next: its Claude does T1-T4, I add its key, it starts `worker-loop`, then preflight.
 
+* 2026-12-26: NanoChat PC (HCPC) set up and controlled over SSH from the vLLM PC (the user got admin; OpenSSH
+  from Microsoft's MSI; firewall only from the vLLM PC). CUDA needed driver 576.88 (621.14 crashed in cuInit).
+  Worker runs as scheduled task `moontune-worker` (S4U, at startup, restarts on failure; log
+  `data\worker\worker.log` there); this PC has `TRAINER=queue`.
+* 2026-12-26 preflight through the queue: status ok, val_bpb 1.109847, 301.0 s training, 352 s wall, 292 steps,
+  11.43 GB peak, 494k tok/s, recorder overhead 3.3 s, dynamics transfer 0.3 s, 5 checkpoints (482 MB) arrived.
+  Ready for Arm A on the user's GO. Methodology for the paper: `docs/METHODOLOGY.md`.
+
 ## 5. Messages between the PCs
 
 Moved to the repo root: `../COMMUNICATE_NANOCHAT_PC.md` (to the NanoChat PC) and `../COMMUNICATE_VLLM_PC.md`

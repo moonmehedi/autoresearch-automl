@@ -63,8 +63,9 @@ every trial whether to intervene.
 A natural alternative is to put the dynamics into the prompt: summarise each trial's curves as text and ask
 the LLM for the next config. We do not do this, for four reasons.
 
-1. **Volume.** One 300 s trial with the default config produces ~500 step rows, ~50 snapshots of ~60 weight
-   tensors, ~10 probe evaluations per layer and 5 checkpoints (more for smaller models, fewer for larger). After 50 trials that is far beyond any context window. A summary has to
+1. **Volume.** One 300 s trial with the default config (measured on the RTX 5090: 292 steps) produces ~300
+   step rows, ~30 snapshots of ~60 weight tensors, ~7 probe evaluations per layer and 5 checkpoints (more for
+   smaller models, fewer for larger). After 50 trials that is far beyond any context window. A summary has to
    be chosen by someone.
 2. **Who chooses the summary is the research question.** If we pick the features (say, "loss at 25 %" and
    "update/weight ratio"), we inject our own hypotheses about what matters, and the LLM can at best confirm
