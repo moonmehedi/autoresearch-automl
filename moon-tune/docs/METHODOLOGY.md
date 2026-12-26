@@ -207,6 +207,9 @@ Agents append or rewrite them (`write_notes`, mode append or replace) and are to
 of both files is kept after every trial (`notes/history/`), so the evolution of the system's beliefs can be
 analysed: when a finding first appeared, when it was dropped, whether it was right.
 
+The complete prompts as the agents receive them (system prompts, an example brief of each agent, and the tool
+definitions) are in `docs/AGENT_PROMPTS.md`, rendered from the code by `docs/render_agent_prompts.py`.
+
 ### 6.4 Tools
 
 Eleven tools are shared by both agents (`moon_tune/agents/tools.py`). They return plain text tables, each result
@@ -376,6 +379,10 @@ decision can be traced back to the evidence the agent looked at.
 * **No "Centaur without dynamics" arm.** C vs. A cannot fully separate "the LLM helps" from "the dynamics
   help". The feasibility check's LLM comparison (with vs. without dynamics) addresses part of this; a
   dynamics-free agent arm can be added.
+* **CMA-ES does not optimise the categorical WINDOW_PATTERN.** Optuna's `CmaEsSampler` handles only numeric
+  dimensions; it samples WINDOW_PATTERN at random on every trial (as in the base work, so all arms and the base
+  work are treated alike). The agents can choose it deliberately; this is an advantage of the agent arms that
+  should be reported.
 * **One task and one model size.** NanoChat at 300 s; generality to other learners is untested.
 * **Shared hardware.** Other users' load on the training PC adds noise; it is recorded, not prevented.
 * **Agent stochasticity.** Temperature 0.6 makes agent runs non-deterministic even with fixed seeds; the logs

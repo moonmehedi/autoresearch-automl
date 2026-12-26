@@ -105,8 +105,9 @@ CONFIG RULES
 - Give values for all hyperparameters; any you leave out are taken from CMA-ES's candidate.
 - Values outside the search space are clipped to its bounds. HEAD_DIM, DEVICE_BATCH_SIZE and
   TOTAL_BATCH_SIZE are rounded to powers of two; TOTAL_BATCH_SIZE is raised to at least DEVICE_BATCH_SIZE*2048.
-- Memory: peak memory grows with DEVICE_BATCH_SIZE and model size (depth 8, batch 32 needs ~19 GB; batch 64
-  ~37 GB). Out-of-memory trials waste budget; check peak_vram_gb of similar past trials.
+- Memory: peak memory grows with DEVICE_BATCH_SIZE and model size (measured: the default config, depth 8 and
+  batch 32, peaks at 11.4 GB on this GPU). Out-of-memory trials waste budget; check peak_vram_gb of similar past
+  trials.
 
 SEARCH SPACE
 {space_text}
