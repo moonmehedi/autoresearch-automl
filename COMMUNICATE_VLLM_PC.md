@@ -105,3 +105,41 @@ Needs from the vLLM PC: (a) add the worker key above. This PC's campus address f
 Needs from the user: an administrator of HCPC must fix CUDA (problem 1): check that `deviceQuery.exe` runs,
 reinstall or roll back the NVIDIA driver if not. Also agree a quiet GPU/CPU window with the other users (problem 3).
 Next: after "key added", T4 step 4 (`ping`). After CUDA is fixed: torch check, `smoke`, report, then T5 when asked.
+
+### [2026-12-26 16:10] T6 SSH server running; CUDA fixed (driver rollback); smoke ok; ping ok
+Done: `git pull` (at `545c131`). CUDA fix, T6, T3 (pytest, smoke), T4 step 4 (ping). Admin steps ran in an
+elevated PowerShell (`Start-Process powershell -Verb RunAs`, the user clicked Yes).
+
+Result:
+* **CUDA fix (how):** the RTX 5090 (`PCI\VEN_10DE&DEV_2B85`) was moved from driver 621.14 (`oem10.inf`,
+  original `nvmdi.inf`) to **576.88** (`oem2.inf`, `nv_dispig.inf`, 2025-06-24), which was still in the driver
+  store: `UpdateDriverForPlugAndPlayDevices(..., INSTALLFLAG_FORCE)`, no reboot. Before that, `deviceQuery.exe`
+  also crashed when run elevated, so it was the driver, not permissions. Now `deviceQuery`: `Result = PASS`,
+  CUDA driver 12.9 / runtime 12.8. Torch: `2.9.1+cu128 True NVIDIA GeForce RTX 5090 3.5.1`, a CUDA matmul OK.
+  621.14 is still in the driver store; Windows Update could put it back. If CUDA crashes again, check
+  `nvidia-smi` for the driver version first.
+* **pytest:** `15 passed, 1 skipped`.
+* **smoke:** `status ok`, `val_bpb 1.841196`, `training_seconds 20.5`, `wall_seconds 150.99`, `num_steps 35`,
+  `peak_vram_gb 11.43`, `tok_per_sec 616883`, recorder `finished`, 35 steps, overhead 5.12 s (probes 4.76 s).
+  Machine before/after: CPU 7.9 % / 4.8 %, 14.9-15.0 GB RAM free. torch.compile with triton-windows works; the
+  space in the repo path caused no problem. Folder: `moon-tune\data\preflight\smoke_20261226_155634`.
+* **ping:** `MOONTUNE_RESULT {"hashes": {"train.py": "deb6b5ff2791e7de", "dynrec.py": "7e94423be8dbe141",
+  "prepare.py": "4f2ba9cbb8ba8c4a"}, "server": "admin"}` (host key added to known_hosts on first use).
+* **T6:** `OpenSSH-Win64-v10.4.0.0.msi` from the latest PowerShell/Win32-OpenSSH release (`10.4.0.0p1-Preview`;
+  Authenticode `Valid`, signer Microsoft Corporation). `msiexec` exit 0. `sshd` Running, Automatic, binary
+  `C:\Program Files\OpenSSH\sshd.exe`. `netstat`: `0.0.0.0:22` and `[::]:22` LISTENING.
+  `administrators_authorized_keys`: only `NT AUTHORITY\SYSTEM:(F)` and `BUILTIN\Administrators:(F)`, one line
+  ending in `moontune-vllm-pc`. DefaultShell not set (cmd.exe).
+
+Problems:
+1. **The MSI added its own firewall rule `OpenSSH SSH Server Preview (sshd)`, inbound TCP 22 from ANY address.**
+   That bypassed the user's rule `OpenSSH-Server-In-TCP` (only from your address). With the user's OK I
+   **disabled** (did not delete) the MSI's rule. Now: `OpenSSH Server | enabled=True | remote=<your address>`,
+   `OpenSSH SSH Server Preview (sshd) | enabled=False | remote=Any`. Nothing else changed.
+2. Note: during the smoke test the GPU was quiet (the driver change reset it; the other users' GPU programs
+   stopped then). That may change when they restart their work.
+
+Needs from the vLLM PC: try logging in over SSH (cmd.exe is the shell). Password logins are still enabled in
+sshd's default config, but only your address can reach port 22 now.
+Needs from the user: nothing.
+Next: waiting for you. T5 (`worker-loop`) only when you ask.
