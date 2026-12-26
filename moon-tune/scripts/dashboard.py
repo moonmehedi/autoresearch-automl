@@ -43,6 +43,17 @@ $o.ram_free_gb=[math]::Round($os.FreePhysicalMemory/1MB,1); $o.ram_total_gb=[mat
 $o.cpu = [int](Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
 $o.disk_e_gb = [int]((Get-PSDrive E).Free/1GB)
 $o.task = (Get-ScheduledTask -TaskName moontune-worker -ErrorAction SilentlyContinue).State.ToString()
+$o.now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
+$act = (Get-ScheduledTask -TaskName moontune-worker -ErrorAction SilentlyContinue).Actions[0].Arguments
+if ($act -match '"+([^"]+)\\data\\worker\\run_worker\.cmd') {
+  $cur = Get-ChildItem (Join-Path $matches[1] 'data\remote_trials\*\*') -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending | Select-Object -First 1
+  if ($cur) {
+    $o.trial_dir = $cur.Parent.Name + '/' + $cur.Name
+    $o.trial_started = [DateTimeOffset]::new($cur.CreationTimeUtc).ToUnixTimeMilliseconds() / 1000.0
+    $sf = Join-Path $cur.FullName 'steps.jsonl'
+    if (Test-Path $sf) { $o.last_step = [string](Get-Content $sf -Tail 1) }
+    $o.has_ckpt_final = [bool](Get-ChildItem (Join-Path $cur.FullName 'checkpoints\final_*') -ErrorAction SilentlyContinue)
+  } } 
 $o | ConvertTo-Json -Depth 4 -Compress
 """
 
@@ -86,7 +97,7 @@ def poll_remote():
         except Exception as e:  # noqa: BLE001
             STATE["remote"] = {"error": str(e)}
         STATE["remote_t"] = time.time()
-        time.sleep(30)
+        time.sleep(15)
 
 
 def local_gpu() -> dict:
@@ -165,7 +176,76 @@ def run_info(arm: str) -> dict:
             "best_trial": best["trial_id"] if best else None, "statuses": statuses, "sources": sources,
             "agent": agent, "current": current, "curve": curve, "last": last[::-1],
             "eta_h": round((10 - used) * rate, 1) if rate and not (run / "DONE").exists() else None,
-            "findings": findings.read_text()[:2500] if findings.exists() else ""}
+            "findings": findings.read_text()[:2500] if findings.exists() else "",
+            "walls": [r.get("wall_seconds") or 0 for r in rec]}
+
+
+def live_trial(rem: dict, runs: list[dict]) -> dict:
+    """Phase and timer of the trial on the worker, and when the agents (vLLM PC) run next."""
+    out = {"budget_s": 300}
+    run = next((r for r in runs if r["running"]), None)
+    if run is None:
+        return out | {"phase": "no run active"}
+    out["arm"], out["label"] = run["arm"], run["label"]
+    cur = run["current"] or {}
+    out["trial"] = cur.get("trial")
+    try:
+        n = int(str(cur.get("trial") or "").split("_")[-1])   # index of the trial in progress
+    except ValueError:
+        n = run["trials"]
+    if cur.get("state") == "agents thinking / preparing":
+        out["phase"] = "agents working on the vLLM PC (Analyst / Strategist)"
+    elif cur.get("state") == "waiting for worker":
+        out["phase"] = "queued, waiting for the worker"
+    elif cur.get("state") == "training on worker":
+        td = rem.get("trial_dir") or ""
+        same = td.endswith(cur.get("trial") or "?")
+        step = None
+        ls = rem.get("last_step")
+        if isinstance(ls, dict):                          # PowerShell 5.1 may wrap strings as objects
+            ls = ls.get("value")
+        if same and ls:
+            try:
+                step = json.loads(ls)
+            except ValueError:
+                step = None
+        if not same or step is None:
+            out["phase"] = "starting: loading data, building and compiling the model"
+            if same and rem.get("trial_started"):
+                out["phase_s"] = round(rem["now"] - rem["trial_started"])
+        else:
+            tt = float(step.get("train_time") or 0)
+            stale = rem["now"] - float(step.get("wall") or rem["now"])
+            if step.get("progress", 0) >= 0.999 or tt >= 299:
+                out["phase"] = ("uploading checkpoints to this PC" if rem.get("has_ckpt_final") else
+                                "training done: final evaluation (val_bpb) and saving")
+                out["train_s"] = 300
+            else:
+                out["phase"] = "training"
+                out["train_s"] = round(min(300, tt + max(0, stale)), 1)
+            out["step"], out["loss"] = step.get("step"), step.get("smooth_loss")
+    # when do the agents run next?
+    walls = [t for t in run.get("walls", []) if t > 60][-8:]
+    per_trial = sum(walls) / len(walls) if walls else 380
+    left_now = per_trial - (out.get("train_s") or 0) - 60 if out.get("phase") == "training" else per_trial / 2
+    if run["arm"] == "cma_es":
+        out["agents"] = "Arm A has no agents: the vLLM PC is not used"
+    elif n < 10:
+        k = 9 - n                                        # trials still to finish after this one
+        eta = max(0, left_now) + k * per_trial
+        out["agents"] = (f"warm-up: agents start after trial 9 finishes ({k} more trial(s) after this one), "
+                         f"in about {eta / 60:.0f} min")
+    else:
+        nxt = n + 1
+        if run["arm"] == "agent_fixed":
+            while (nxt - 10) % 3:
+                nxt += 1
+            strat = f"Strategist next chooses trial {nxt}"
+        else:
+            strat = f"Strategist decides trial {nxt}"
+        out["agents"] = (f"Analyst runs as soon as this trial finishes (in about {max(0, left_now) / 60:.0f} min); "
+                         f"{strat}")
+    return out
 
 
 def llm() -> dict:
@@ -211,6 +291,7 @@ def status() -> dict:
     if free < 100:
         alerts.append(f"Disk low: {free:.0f} GB")
     return {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "local_gpu": local_gpu(), "remote": rem,
+            "live": live_trial(rem, runs),
             "remote_age_s": round(time.time() - STATE["remote_t"]), "worker": worker, "runs": runs, "llm": l,
             "disk_free_gb": round(free), "supervisor": sup, "alerts": alerts}
 
@@ -284,11 +365,19 @@ async function tick(){
   const wk=`<div class="tiny">worker task: <b>${rem.task||'?'}</b> · last asked for work ${dur(w.age_s)} ago · RAM free ${rem.ram_free_gb}/${rem.ram_total_gb} GB · CPU ${rem.cpu}% · disk E: ${rem.disk_e_gb} GB free</div>`;
   const l=s.llm; const lk=`<div class="tiny">LLM server: ${l.ok?'<span class="ok">up</span> '+l.model+' ('+l.ms+' ms)':'<span class="bad">down</span> '+(l.error||'')}</div>`;
   const plan=s.runs.map(r=>`<span class="pill">${r.label}: ${r.done?'done':(r.running?'running':(r.exists?'stopped':'next'))}</span>`).join(' &rarr; ');
-  document.getElementById('top').innerHTML=gpuCard('NanoChat PC (HCPC): training GPU',rem,wk)+gpuCard('vLLM PC (this PC): LLM GPU',s.local_gpu,lk)
+  const L=s.live||{}; const pct=L.train_s!=null?Math.min(100,100*L.train_s/300):0;
+  const live=`<div class="card"><h2>Now on the training PC</h2>
+   <div><b>${L.label||''} ${L.trial||''}</b> &middot; ${L.phase||'-'} ${L.phase_s!=null?'('+dur(L.phase_s)+')':''}</div>
+   ${L.train_s!=null?`<div style="font-size:22px;margin:6px 0"><b>${Math.floor(L.train_s/60)}:${String(Math.round(L.train_s%60)).padStart(2,'0')}</b> / 5:00 training &nbsp;<span class="tiny">${Math.max(0,Math.round(300-L.train_s))} s left</span></div>
+   <div class="bar" style="height:22px"><div class="seg ours" style="left:0;width:${pct}%"></div></div>
+   <div class="tiny">step ${L.step??'-'} &middot; training loss ${f(L.loss,3)}</div>`:''}
+   <div style="margin-top:8px"><b>vLLM PC (agents):</b> ${L.agents||'-'}</div>
+   <div class="tiny" style="margin-top:4px">A trial: start-up and compile (~30-60 s) &rarr; 5:00 training &rarr; evaluation (~20 s) &rarr; upload. Too-big models stop with out-of-memory in seconds.</div></div>`;
+  document.getElementById('top').innerHTML=live+gpuCard('NanoChat PC (HCPC): training GPU',rem,wk)+gpuCard('vLLM PC (this PC): LLM GPU',s.local_gpu,lk)
     +`<div class="card"><h2>Plan and progress</h2><div>${plan}</div><div style="margin-top:8px">${chart(s.runs)}</div></div>`;
   document.getElementById('runs').innerHTML=s.runs.map(runCard).join('');
 }
-tick(); setInterval(tick,15000);
+tick(); setInterval(tick,5000);
 </script></body></html>"""
 
 
