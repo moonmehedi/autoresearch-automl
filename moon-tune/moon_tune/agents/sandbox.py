@@ -53,7 +53,12 @@ def run_python(code: str, run_dir: Path, reference_runs: dict[str, str] | None =
         inner = [py, "-I", str(CHILD), str(REPO), str(Path(run_dir).resolve()), str(refs_path), str(code_path)]
         bwrap = shutil.which("bwrap")
         if bwrap and os.name != "nt":
+            # Read-only system, but the whole project folder is hidden (tmpfs) and only the code, the venv and
+            # THIS run's data are mounted back: no other run's dynamics or old results are reachable (M19).
             cmd = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+                   "--tmpfs", str(REPO.parent),
+                   "--ro-bind", str(REPO / "moon_tune"), str(REPO / "moon_tune"),
+                   "--ro-bind", str(Path(sys.prefix)), str(Path(sys.prefix)),
                    "--ro-bind", str(work), str(work)]
             for d in {str(Path(run_dir).resolve()), *[str(Path(v).resolve()) for v in (reference_runs or {}).values()]}:
                 cmd += ["--ro-bind", d, d]                       # also visible if they live under /tmp

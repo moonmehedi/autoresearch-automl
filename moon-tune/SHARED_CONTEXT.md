@@ -115,6 +115,14 @@ bf16 KV cache (FLASH_ATTN cannot read FP8 caches here). Tested 2026-12-26: weigh
 not fit: other users' desktops and programs hold ~13 GB of this GPU, and pausing them would not free memory.
 The live agent test of 2026-12-25 used INT4; C and D both use FP8. Server stopped after the test.
 
+**M19 (2026-12-26). Run isolation and run order.** (1) The agents' `run_python` sandbox hides the whole project
+folder (bwrap tmpfs over `~/auto_research`) and mounts back only the code, the venv and the agent's own run:
+other arms' dynamics, the base work's results and `.env` are unreachable (tested). The fixed tools already read
+only the run's own live dataset. (2) The Analyst's summary has no word limit any more (user's choice; the notes
+files keep their caps of 12,000 / 8,000 characters). (3) Run order (user's choice): Arm C, then Arm D on the
+NanoChat PC's RTX 5090; Arm A afterwards. The user wants Arm A on the vLLM PC; caution: a fixed 300 s budget
+makes val_bpb GPU-dependent, so A on another GPU is not directly comparable with C/D (decide before A).
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two

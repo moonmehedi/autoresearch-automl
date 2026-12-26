@@ -35,7 +35,7 @@ class Analyst:
     def run(self, new_ids: list[int], next_trial: int, budget_h: float, log_path: Path) -> SessionResult:
         df = self.store.trials()
         brief = prompts.analyst_brief(df, new_ids, self.toolbox.t_read_notes("both"), next_trial, budget_h)
-        final = _schema_final("finish_analysis", "End the session with a summary for the Strategist (max 120 words).",
+        final = _schema_final("finish_analysis", "End the session with a summary for the Strategist (as long as needed).",
                               {"summary": {"type": "string"}}, ["summary"])
 
         def check(args):

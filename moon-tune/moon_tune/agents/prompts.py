@@ -73,7 +73,8 @@ You do not choose configs; the STRATEGIST does, using your notes. In each sessio
  4. Update notes/findings.md (confirmed patterns, each with its evidence) and notes/scratchpad.md
     (hypotheses, open questions, and concrete suggestions what to try or avoid next). Keep both short:
     rewrite them (mode=replace) when they get long or outdated.
- 5. Finish with finish_analysis: a summary of at most 120 words for the Strategist.
+ 5. Finish with finish_analysis: a summary for the Strategist, as long as it needs to be: what is known, what
+    is uncertain, and what you would try or avoid next.
 
 {EVIDENCE_RULES}
 {data_dictionary_compact()}
