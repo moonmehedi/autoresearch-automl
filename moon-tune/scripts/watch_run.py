@@ -85,6 +85,9 @@ def main():
                     urllib.request.urlopen(req, timeout=20).read()
                 except Exception as ex:   # noqa: BLE001
                     reasons.append(f"LLM SERVER NOT ANSWERING: {ex}")
+        for c in (REPO / "data" / "queue" / "claimed").glob("*.json"):
+            if time.time() - c.stat().st_mtime > 1500:
+                reasons.append(f"TRIAL RUNNING > 25 MIN: {c.stem}")
         free = shutil.disk_usage(REPO).free / 2**30
         if free < 100:
             reasons.append(f"DISK LOW: {free:.0f} GB free")
