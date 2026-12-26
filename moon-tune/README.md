@@ -57,6 +57,8 @@ Run folder `data/runs/<arm>/seed_<N>/`: `trials.jsonl` (authoritative), `raw/` (
 
 ## Setup
 
+**Methodology (agents, data, arms, validity, for the paper):** [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+
 **Two PCs (current setup):** see [docs/TWO_PC_SETUP.md](docs/TWO_PC_SETUP.md). On the NanoChat PC,
 `bash scripts/setup_trainer.sh` does everything below. Manual setup on one PC:
 

@@ -53,4 +53,4 @@ the LLM predict which of two configs ends better from the first 30 % of their dy
  checkpoints)                                  results + data      deletes its copy (no admin rights needed)
 ```
 
-Setup and run commands: `moon-tune/docs/TWO_PC_SETUP.md`.
+Setup and run commands: `moon-tune/docs/TWO_PC_SETUP.md`. **Full methodology (for the paper): `moon-tune/docs/METHODOLOGY.md`**, figure in `moon-tune/docs/figures/`.
