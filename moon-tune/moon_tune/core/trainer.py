@@ -75,7 +75,8 @@ class Trainer:
         timed_out = False
         with open(log_path, "w", encoding="utf-8") as log:
             try:
-                proc = subprocess.run([self.python, self.work.name], cwd=self.nanochat_dir, env=env,
+                # gpu_guard.py: hard GPU-memory cap, so an oversized model fails with OOM instead of spilling to RAM (M20)
+                proc = subprocess.run([self.python, "gpu_guard.py", self.work.name], cwd=self.nanochat_dir, env=env,
                                       stdout=log, stderr=subprocess.STDOUT, timeout=self.timeout_s)
                 code = proc.returncode
             except subprocess.TimeoutExpired:
@@ -84,6 +85,9 @@ class Trainer:
         text = log_path.read_text(encoding="utf-8", errors="replace")
         res = parse_output(text, code, wall, timed_out)
         res.machine = {"before": machine_before, "after": machine_snapshot()}
+        g = re.search(r"gpu_guard: cap_gb=([0-9.]+) total_gb=([0-9.]+) free_at_start_gb=([0-9.]+)", text)
+        if g:
+            res.machine["gpu_cap_gb"], res.machine["gpu_total_gb"], res.machine["gpu_free_at_start_gb"] = map(float, g.groups())
         return res
 
 

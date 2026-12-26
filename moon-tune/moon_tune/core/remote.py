@@ -35,7 +35,7 @@ from moon_tune.settings import DATA_DIR, NANOCHAT_DIR, load_env, train_python
 
 logger = logging.getLogger(__name__)
 
-FROZEN = ("train.py", "dynrec.py", "prepare.py")      # must be identical on both PCs
+FROZEN = ("train.py", "dynrec.py", "prepare.py", "gpu_guard.py")      # must be identical on both PCs
 RESULT_TAG = "MOONTUNE_RESULT "
 WORK = DATA_DIR / "remote_trials"
 
