@@ -138,6 +138,18 @@ GPU first. `gpu_guard.py` set HIGH CPU priority and HIGH WDDM GPU scheduling pri
 ran 25 % SLOWER: 1.34 s/step vs. 1.07 s (preflight), 237 steps vs. 296 for the same baseline config (uniform, no
 spikes). Switched off (MOONTUNE_HIGH_PRIORITY=0 by default); Arm C restarted again so all trials share conditions.
 
+**M22 (2026-12-26). Stall watchdog for memory spills; Arm C continues.** Arm C's trial 7 (depth 16, device batch
+16) spilled into system RAM despite the M20 cap: step 1 took 589 s (normal <= 1.1 s) and the trial sat 20 min.
+Cause: PyTorch reported 30.12 GB free at the start of every trial, so the cap (29.37 GB) did not count the other
+user's WSL VM, which held ~4.8 GB of the 32 GB card. The cap is computed once and cannot follow another program's
+memory. Fix in `moon_tune/core/trainer.py` (not train.py): `StallWatch` reads `steps.jsonl` every 5 s and stops
+the trial (whole process tree) when a step after step 0 takes > 30 s, no new step comes for > 120 s during
+training, no first step comes within 600 s, or the run does not exit within 600 s after the last step. Normal
+trials: step 0 10-12 s, later steps <= 1.1 s, largest gap 1.35 s, evaluation ~20-40 s, so no normal trial is hit
+(tested). Such a trial is recorded as `oom` with error "GPU memory spill (stopped by watchdog): ...", like the
+fast OOMs, so CMA-ES and the agents treat both alike. Trials 0-6 were not affected (they finished or OOMed fast),
+so Arm C was not restarted; trial 7 was put back in the queue and retrained under the watchdog.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two
