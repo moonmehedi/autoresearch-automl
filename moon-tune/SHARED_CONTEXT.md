@@ -132,6 +132,12 @@ unchanged; `gpu_guard.py` is in the code-hash check; each trial records `gpu_cap
 The aborted Arm C (only the baseline trial) was discarded and restarted with the guard. Arm A runs on the
 NanoChat PC too (user's choice), after D: chain C -> D -> A.
 
+**M21 (2026-12-26). Higher process priority tried and switched off.** The user asked for our training to get the
+GPU first. `gpu_guard.py` set HIGH CPU priority and HIGH WDDM GPU scheduling priority for the training process
+(nobody else's process was touched). Result: the training took more of the GPU (85 % vs. the other VM's 17 %) but
+ran 25 % SLOWER: 1.34 s/step vs. 1.07 s (preflight), 237 steps vs. 296 for the same baseline config (uniform, no
+spikes). Switched off (MOONTUNE_HIGH_PRIORITY=0 by default); Arm C restarted again so all trials share conditions.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two

@@ -13,8 +13,10 @@ import sys
 
 import torch
 
-if os.name == "nt" and os.environ.get("MOONTUNE_HIGH_PRIORITY", "1") == "1":
-    # Our training first (M21): high CPU priority class and high WDDM GPU scheduling priority for THIS process
+if os.name == "nt" and os.environ.get("MOONTUNE_HIGH_PRIORITY", "0") == "1":
+    # OFF by default (M21): high CPU + WDDM GPU priority made training 25 % SLOWER on the RTX 5090 (1.34 vs 1.07 s/step,
+    # 237 vs 296 steps, same config). Kept for reference; enable with MOONTUNE_HIGH_PRIORITY=1.
+    # Was: high CPU priority class and high WDDM GPU scheduling priority for THIS process
     # only. Other users' programs keep running; they just get the GPU after us when both want it.
     import ctypes
     _k32, _gdi = ctypes.windll.kernel32, ctypes.WinDLL("gdi32")
