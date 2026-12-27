@@ -1,7 +1,7 @@
 """Live monitoring board for the Moon-Tune experiment (both PCs). Standard library only.
 
     .venv/bin/python scripts/dashboard.py            then open http://127.0.0.1:8765
-    (options: --port 8765 --host 127.0.0.1)
+    (options: --port 8765 --host 127.0.0.1; for the network: --host 0.0.0.0 --public)
 
 Shows: both GPUs (memory per process, utilisation, who uses them), the training worker, every run's progress
 (trials, budget, best, failures, sources, agent activity), the current trial, a best-so-far chart, the run plan
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -404,15 +405,50 @@ tick(); setInterval(tick,5000);
 </script></body></html>"""
 
 
+PUBLIC = False                      # --public: anonymise other people's processes (board visible on the network)
+_cache = {"t": 0.0, "body": b""}
+_cache_lock = threading.Lock()
+
+
+def _anonymise(s: dict) -> dict:
+    """Public view: no user names, account names or program names of anyone else on either PC."""
+    for g in (s.get("local_gpu") or {}, s.get("remote") or {}):
+        for p in g.get("procs") or []:
+            p["user"] = "our run" if p.get("ours") else "other user"
+            if not p.get("ours"):
+                p["name"] = "other program"
+            p.pop("pid", None)
+    if isinstance(s.get("worker"), dict):
+        s["worker"].pop("hostname", None)
+    s["alerts"] = [re.sub(r"another program \([^)]*\)", "another program", a) for a in s.get("alerts") or []]
+    return s
+
+
+def status_json() -> bytes:
+    with _cache_lock:                  # at most one status() every 3 s, however many people watch
+        if time.time() - _cache["t"] > 3:
+            st = status()
+            _cache["body"] = json.dumps(_anonymise(st) if PUBLIC else st).encode()
+            _cache["t"] = time.time()
+        return _cache["body"]
+
+
 class H(BaseHTTPRequestHandler):
+    """Read-only: answers GET / and GET /api/status, nothing else (other methods get 501 from the base class)."""
     def do_GET(self):
-        if self.path.startswith("/api/status"):
-            body, ctype = json.dumps(status()).encode(), "application/json"
-        else:
+        path = self.path.split("?")[0]
+        if path == "/api/status":
+            body, ctype = status_json(), "application/json"
+        elif path in ("/", "/index.html"):
             body, ctype = HTML.encode(), "text/html; charset=utf-8"
+        else:
+            self.send_error(404)
+            return
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -423,8 +459,10 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = reachable from the network")
+    ap.add_argument("--public", action="store_true", help="hide other people's user/program names")
     a = ap.parse_args()
+    PUBLIC = a.public
     threading.Thread(target=poll_remote, daemon=True).start()
     print(f"Moon-Tune board on http://{a.host}:{a.port}")
     ThreadingHTTPServer((a.host, a.port), H).serve_forever()
