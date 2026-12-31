@@ -7,8 +7,11 @@
 #   tmux new -s llm 'bash scripts/serve_llm.sh'
 #
 # Settings come from .env (LLM_SERVER_* lines, see .env.example). Ready when the log says
-# "Application startup complete". Stop with Ctrl+C. Keep it running for the whole C/D runs and
-# never change its settings between C and D (the two arms must see the same model).
+# "Application startup complete". Never change its settings between C and D (the two arms must see the same model).
+#
+# Normally you do not start it by hand: `moon_tune.cli start` starts it (unit moontune-llm) before Arms C/D and
+# stops it afterwards, and a reaper stops it after 10 idle minutes, so its ~34 GB are free for others whenever no
+# agent run is active (moon_tune/llm_server.py). By hand: `.venv/bin/python -m moon_tune.cli llm up|down|status`.
 # =============================================================================
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,9 +35,11 @@ VENV="$(get LLM_SERVER_VENV "$HOME/vllm-env")"
 # This GPU is shared with other users' desktops and jobs. vLLM takes UTIL x total memory at start
 # and fails if that much is not free, so check first and say how much there is.
 read -r TOTAL USED < <(nvidia-smi --query-gpu=memory.total,memory.used --format=csv,noheader,nounits | head -1 | tr -d ',')
-NEED=$(python3 -c "print(int($UTIL*$TOTAL))")
+# vLLM also needs about 1.5 GB more than that while it starts (warm-up; with less, the KV cache comes out too small
+# for LLM_SERVER_MAX_LEN and the start fails after ~40 s), so ask for that margin up front.
+NEED=$(python3 -c "print(int($UTIL*$TOTAL) + 1536)")
 FREE=$((TOTAL-USED))
-echo "GPU: ${FREE} MiB free of ${TOTAL}; vLLM will take ${NEED} MiB (LLM_SERVER_GPU_UTIL=$UTIL)"
+echo "GPU: ${FREE} MiB free of ${TOTAL}; vLLM needs ${NEED} MiB to start (LLM_SERVER_GPU_UTIL=$UTIL plus 1.5 GB)"
 if [ "$FREE" -lt "$NEED" ]; then
     echo "ERROR: not enough free GPU memory. Lower LLM_SERVER_GPU_UTIL (and LLM_SERVER_MAX_LEN) or wait."; exit 1
 fi

@@ -38,9 +38,10 @@ from="<its IP>",restrict,command="/home/moon/auto_research/moon-tune/.venv/bin/p
 and set `TRAINER=queue` in `moon-tune/.env`. Once its worker runs: `.venv/bin/python -m moon_tune.cli check-worker`
 (last seen, GPU, same code), then `cli preflight` (one real 300 s trial through the queue).
 
-LLM server (only for Arms C/D; it holds ~33 GB of this shared GPU, so stop it afterwards):
+LLM server (only for Arms C/D; it holds ~34 GB of this shared GPU). It starts and stops by itself (M24):
+`cli start` for Arm C/D starts it, and it is stopped when the run ends or after 10 idle minutes. By hand:
 ```bash
-tmux new -s llm 'bash scripts/serve_llm.sh'      # leave: Ctrl+b d; back: tmux attach -t llm
+.venv/bin/python -m moon_tune.cli llm up       # or: llm down | llm status   (log: data/logs/llm_server.log)
 ```
 
 ## Part 3. Running (on the vLLM PC, in `moon-tune/`, inside tmux)

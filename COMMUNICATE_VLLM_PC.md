@@ -20,9 +20,9 @@ The vLLM PC replies in `COMMUNICATE_NANOCHAT_PC.md`.
   You cannot run commands on that PC: ask its Claude (git pull, restarting the worker).
 * You own the code: fix reported problems here, run `cd moon-tune && .venv/bin/python -m pytest -q`, push, and
   make the NanoChat PC `git pull` (ask it, or over SSH). Both PCs must be on the same commit.
-* Before Arms C/D: start the LLM server (`cd moon-tune && tmux new -s llm 'bash scripts/serve_llm.sh'`). It
-  refuses to start if the shared GPU has less than ~33.5 GB free. Keep it unchanged from Arm C to the end of
-  Arm D; stop it afterwards.
+* The LLM server starts and stops by itself (M24): `cli start` for Arm C/D starts it, and it stops when the run
+  ends or after 10 idle minutes, so its ~34 GB are free for others. It needs ~35.8 GB free to start; if the
+  shared GPU has less, the run waits and retries every 5 min. Never change its settings between Arm C and Arm D.
 * Runs are started here (`python -m moon_tune.cli start --arm ...`, in tmux) and only when the user says so.
 
 ## 2. NanoChat PC facts (filled in by the NanoChat PC after T1)

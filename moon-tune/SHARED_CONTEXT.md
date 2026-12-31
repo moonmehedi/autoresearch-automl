@@ -164,6 +164,19 @@ a hard stop at limit + 8 calls. Arm C was paused before trial 13 (no Strategist 
 trials 10-12 again. Trials themselves were not touched; Arm C resumes (its trials 10-12 had one good Strategist
 session and CMA-ES trials, unaffected by the bug).
 
+**M24 (2026-12-31). The LLM server runs only while an agent arm runs; otherwise its GPU memory is free.** The
+user's rule: when the experiment does not use the vLLM PC's shared GPU, others must be able to use it. vLLM holds
+~34 GB for as long as it runs, so `moon_tune/llm_server.py` now manages it (systemd user unit `moontune-llm`):
+`cli start` for Arm C or D starts it and waits until it answers (~1 min), and stops it when the run ends, is
+stopped (SIGTERM) or fails; Arm A stops it. A reaper unit (`moontune-llm-reaper`) stops it after
+`LLM_IDLE_STOP_MIN` (10) minutes without a `moon_tune.cli` agent process, which also covers kills and pauses.
+Same model and settings every time, so C and D still see the same LLM (it is restarted between them).
+Cost: freed memory may be taken by others; then the start waits and retries every 5 min. vLLM needs ~35.8 GB free
+to start (`serve_llm.sh` now asks for 1.5 GB above `LLM_SERVER_GPU_UTIL`: a start with 34.9 GB free failed with
+a KV cache 0.15 GB short of `LLM_SERVER_MAX_LEN`). Max length is not lowered: the longest agent sessions are close
+to 49k tokens, and Arm C is mid-run. `LLM_AUTO_SERVE=0` restores manual control. The NanoChat PC already frees its
+GPU: each trial is a separate process, and the idle worker holds no GPU memory.
+
 ## 3. Status (2026-12-23)
 
 * Built and tested: recorder (smoke-tested on the GPU), live store + 30 features, toolset, sandbox, two

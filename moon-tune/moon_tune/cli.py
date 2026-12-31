@@ -52,6 +52,8 @@ def main(argv=None) -> int:
     sub.add_parser("smoke", help="20-second GPU training test")
     sub.add_parser("preflight", help="one full recorded 300 s trial in data/preflight/")
     sub.add_parser("check-llm", help="test the LLM endpoint configured in .env")
+    lm = sub.add_parser("llm", help="vLLM PC: start/stop the LLM server (it also starts and stops by itself)")
+    lm.add_argument("action", choices=["up", "down", "status", "reaper"])
     sub.add_parser("check-worker", help="test the remote training worker configured in .env (TRAINER=remote|queue)")
     wl = sub.add_parser("worker-loop", help="NanoChat PC: pull trials from the vLLM PC and train them (TRAINER=queue)")
     wl.add_argument("--once", action="store_true", help="train one trial, then exit")
@@ -110,6 +112,18 @@ def main(argv=None) -> int:
         if a.cmd == "worker-fetch":
             return remote.worker_fetch(a.job, a.trial, a.part)
         return remote.worker_clean(a.job, a.trial)
+    if a.cmd == "llm":
+        from moon_tune import llm_server
+        if a.action == "up":
+            return 0 if llm_server.ensure_up() else 1
+        if a.action == "down":
+            llm_server.stop("asked by hand")
+            return 0
+        if a.action == "reaper":
+            return llm_server.reaper()
+        print(f"managed here: {llm_server.managed()}; server answering: {llm_server.is_up()}; "
+              f"agent run active: {llm_server.agent_run_active()}")
+        return 0
     if a.cmd == "status":
         return status(a.run_dir)
     if a.cmd == "feasibility":
@@ -160,9 +174,22 @@ def start(arm: str, seed: int, hours: float) -> int:
         if pid != os.getpid() and psutil.pid_exists(pid):
             print(f"ERROR: a run is already active: {pidfile.parent} (pid {pid}). One run at a time.")
             return 1
-    if arm != "cma_es" and check_llm() != 0:
-        print("ERROR: LLM check failed (see above)")
-        return 1
+    from moon_tune import llm_server
+    if arm != "cma_es":
+        # The LLM server runs only while an agent arm runs (its GPU memory is freed for others otherwise).
+        # If the shared GPU has no room for it now, wait and try again instead of giving up.
+        while not llm_server.ensure_up():
+            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} LLM server could not start (GPU busy?); "
+                  f"trying again in 5 min", flush=True)
+            time.sleep(300)
+        if check_llm() != 0:
+            print("ERROR: LLM check failed (see above)")
+            llm_server.stop("LLM check failed")
+            return 1
+    else:
+        llm_server.stop("Arm A does not use the LLM")
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # so `finally` below runs when the run is stopped
     (run / "STOP").unlink(missing_ok=True)
     (run / "supervisor.pid").write_text(str(os.getpid()))
     log = run / "supervisor.out"
@@ -184,6 +211,8 @@ def start(arm: str, seed: int, hours: float) -> int:
             time.sleep(60)
     finally:
         (run / "supervisor.pid").unlink(missing_ok=True)
+        if arm != "cma_es":
+            llm_server.stop(f"run {arm} seed {seed} ended")
 
 
 def check_worker() -> int:

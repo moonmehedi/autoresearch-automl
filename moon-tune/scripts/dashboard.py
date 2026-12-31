@@ -387,7 +387,7 @@ function render(){
   document.getElementById('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="alert">&#9888; ${a}</div>`).join(''):'<div class="good">&#10003; no alerts</div>';
   const w=s.worker||{}, rem=s.remote||{};
   const wk=`<div class="tiny">worker task: <b>${rem.task||'?'}</b> · last asked for work ${dur(w.age_s)} ago · RAM free ${rem.ram_free_gb}/${rem.ram_total_gb} GB · CPU ${rem.cpu}% · disk E: ${rem.disk_e_gb} GB free</div>`;
-  const l=s.llm; const lk=`<div class="tiny">LLM server: ${l.ok?'<span class="ok">up</span> '+l.model+' ('+l.ms+' ms)':'<span class="bad">down</span> '+(l.error||'')}</div>`;
+  const l=s.llm; const lk=`<div class="tiny">LLM server: ${l.ok?'<span class="ok">up</span> '+l.model+' ('+l.ms+' ms)':'<span class="tiny">stopped</span> (it runs only during Arms C/D and frees its GPU memory otherwise)'}</div>`;
   const plan=s.runs.map(r=>`<span class="pill">${r.label}: ${r.done?'done':(r.running?'running':(r.exists?'stopped':'next'))}</span>`).join(' &rarr; ');
   const L=s.live||{}; const pct=L.train_s!=null?Math.min(100,100*L.train_s/300):0;
   const live=`<div class="card"><h2>Now on the training PC</h2>
